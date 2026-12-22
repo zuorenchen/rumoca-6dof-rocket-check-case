@@ -1,0 +1,104 @@
+"""Tests verifying minimal state counts, multi-target Rumoca codegen, CasADi Jacobians, and JAX vmap/AD."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import casadi as ca
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+import rumoca
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "python"))
+
+from ic_builder import build_eci_ic
+
+MODELICA_ROOT = REPO_ROOT / "modelica"
+BUILD_DIR = REPO_ROOT / "build"
+
+
+def _load_mod(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize(
+    "rel_mo,qname,expected_n_states",
+    [
+        ("RocketSim/Plant/RocketPlant6DOF.mo", "RocketSim.Plant.RocketPlant6DOF", 14),
+        ("RocketSim/Plant/PassiveSphere6DOF.mo", "RocketSim.Plant.PassiveSphere6DOF", 13),
+        ("RocketSim/Plant/PassiveBrick6DOF.mo", "RocketSim.Plant.PassiveBrick6DOF", 13),
+    ],
+)
+def test_minimal_states_and_all_targets_compile(rel_mo: str, qname: str, expected_n_states: int) -> None:
+    sess = rumoca.Session(roots=[str(MODELICA_ROOT)])
+    model = sess.load(str(MODELICA_ROOT / rel_mo), model=qname)
+    st = model.structure()
+    assert st.is_balanced and st.is_matched and st.n_algebraic_loops == 0
+    for tgt in ("c-ode", "casadi-ode", "jax-ode", "rust-fixed-ode"):
+        rendered = model.render(tgt)
+        assert len(rendered) > 1000
+    # Verify exact scalar state count via generated C header
+    short = {"RocketPlant6DOF": "rocket", "PassiveSphere6DOF": "sphere", "PassiveBrick6DOF": "brick"}[qname.split(".")[-1]]
+    hdr = (BUILD_DIR / f"c_{short}" / f"{qname.replace('.', '_')}_ode.h").read_text()
+    assert f"DERIVATIVE_LEN = {expected_n_states}" in hdr
+
+
+def test_casadi_symbolic_jacobians_table_and_smooth() -> None:
+    mod = _load_mod(BUILD_DIR / "casadi" / "RocketPlant6DOF_casadi.py", "rocket_ca")
+    rhs = mod.rhs
+    assert isinstance(rhs, ca.Function)
+    r0, v0, q0, w0 = build_eci_ic(
+        0.0, 0.0, 0.0, (0.0, 0.0, -0.32808399), (0.0, 55.22, 90.0), (0.0, 0.0, 0.0)
+    )
+    # Use a mid-flight atmospheric point (nonzero airspeed, non-boundary alpha)
+    x_val = np.concatenate([r0 + np.array([2000.0, 1000.0, 0.0]), v0 + np.array([150.0, 200.0, 10.0]), q0, w0 + np.array([0.0, -0.01, 0.0]), [260000.0]])
+    u_val = np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+
+    t_sym = ca.MX.sym("t")
+    x_sym = ca.MX.sym("x", 14)
+    u_sym = ca.MX.sym("u", 9)
+    n_p = int(rhs.size1_in(3))
+    p_sym = ca.MX.sym("p", n_p)
+    xdot = rhs(t_sym, x_sym, u_sym, p_sym)
+    Jx_fn = ca.Function("Jx", [t_sym, x_sym, u_sym, p_sym], [ca.jacobian(xdot, x_sym)])
+    Ju_fn = ca.Function("Ju", [t_sym, x_sym, u_sym, p_sym], [ca.jacobian(xdot, u_sym)])
+
+    p_def = np.array(mod.p_default, dtype=float) if hasattr(mod, "p_default") else np.zeros(n_p)
+    # Test both exact tables (use_smooth_aero = 0) and smooth surrogate (use_smooth_aero = 1)
+    for smooth in (0.0, 1.0):
+        p_val = p_def.copy()
+        if n_p >= 3:
+            p_val[-1] = smooth
+        Jx = np.array(Jx_fn(10.0, x_val, u_val, p_val))
+        Ju = np.array(Ju_fn(10.0, x_val, u_val, p_val))
+        assert Jx.shape == (14, 14) and np.all(np.isfinite(Jx))
+        assert Ju.shape == (14, 9) and np.all(np.isfinite(Ju))
+        assert np.linalg.norm(Ju[:, 3:6]) > 0.0  # F_ctrl_b affects vdot
+        assert np.linalg.norm(Ju[:, 6:9]) > 0.0  # M_ctrl_b affects omegadot
+
+
+def test_jax_jit_vmap_and_jacfwd() -> None:
+    mod = _load_mod(BUILD_DIR / "jax" / "RocketPlant6DOF_jax.py", "rocket_jax")
+    rhs = mod.rhs
+    r0, v0, q0, w0 = build_eci_ic(
+        0.0, 0.0, 0.0, (0.0, 0.0, -0.32808399), (0.0, 55.22, 90.0), (0.0, 0.0, 0.0)
+    )
+    x_val = jnp.array(np.concatenate([r0 + np.array([2000.0, 1000.0, 0.0]), v0 + np.array([150.0, 200.0, 10.0]), q0, w0 + np.array([0.0, -0.01, 0.0]), [260000.0]]), dtype=jnp.float64)
+    u_val = jnp.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=jnp.float64)
+    p_val = jnp.array(mod.p_default, dtype=jnp.float64) if hasattr(mod, "p_default") else jnp.array([], dtype=jnp.float64)
+
+    batch = jnp.tile(x_val, (16, 1))
+    out = jax.jit(jax.vmap(lambda x: rhs(10.0, x, u_val, p_val)))(batch)
+    assert out.shape == (16, 14) and bool(jnp.all(jnp.isfinite(out)))
+
+    jac = jax.jit(jax.jacfwd(lambda x: rhs(10.0, x, u_val, p_val)))(x_val)
+    assert jac.shape == (14, 14) and bool(jnp.all(jnp.isfinite(jac)))

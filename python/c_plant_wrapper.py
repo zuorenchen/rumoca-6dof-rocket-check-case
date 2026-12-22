@@ -1,0 +1,103 @@
+"""ctypes wrapper for Rumoca-generated c-ode shared libraries using dynamic slot lookup."""
+
+from __future__ import annotations
+
+import ctypes
+import re
+from pathlib import Path
+from typing import Mapping
+
+import numpy as np
+
+
+def _parse_header(header_path: Path) -> tuple[str, int, int, int]:
+    text = header_path.read_text()
+    m_y = re.search(r"RUMOCA_([A-Z0-9_]+)_Y_LEN\s*=\s*(\d+)", text)
+    m_p = re.search(r"RUMOCA_[A-Z0-9_]+_P_LEN\s*=\s*(\d+)", text)
+    m_d = re.search(r"RUMOCA_[A-Z0-9_]+_DERIVATIVE_LEN\s*=\s*(\d+)", text)
+    if not (m_y and m_p and m_d):
+        raise ValueError(f"Could not parse Rumoca ODE dimensions from {header_path}")
+    m_sym = re.search(r"int\s+([A-Za-z0-9_]+)_derivative_rhs\s*\(", text)
+    if not m_sym:
+        raise ValueError(f"Could not parse symbol prefix from {header_path}")
+    return m_sym.group(1), int(m_y.group(2)), int(m_p.group(1)), int(m_d.group(1))
+
+
+class CPlant:
+    """Thin ctypes handle around a compiled Rumoca `c-ode` shared library."""
+
+    def __init__(self, so_path: Path, header_path: Path) -> None:
+        self.prefix, self.y_len, self.p_len, self.n_state = _parse_header(header_path)
+        self.lib = ctypes.CDLL(str(so_path))
+
+        dptr = ctypes.POINTER(ctypes.c_double)
+        self._init_params = getattr(self.lib, f"{self.prefix}_init_params")
+        self._init_params.argtypes = [dptr]
+        self._init_params.restype = ctypes.c_int
+
+        self._init_state = getattr(self.lib, f"{self.prefix}_init_state")
+        self._init_state.argtypes = [dptr, dptr]
+        self._init_state.restype = ctypes.c_int
+
+        self._rhs = getattr(self.lib, f"{self.prefix}_derivative_rhs")
+        self._rhs.argtypes = [ctypes.c_double, dptr, dptr, dptr]
+        self._rhs.restype = ctypes.c_int
+
+        self._refresh = getattr(self.lib, f"{self.prefix}_refresh_algebraics")
+        self._refresh.argtypes = [ctypes.c_double, dptr, dptr]
+        self._refresh.restype = ctypes.c_int
+
+        self._y_slot = getattr(self.lib, f"{self.prefix}_y_slot")
+        self._y_slot.argtypes = [ctypes.c_char_p]
+        self._y_slot.restype = ctypes.c_int
+
+        self._p_slot = getattr(self.lib, f"{self.prefix}_p_slot")
+        self._p_slot.argtypes = [ctypes.c_char_p]
+        self._p_slot.restype = ctypes.c_int
+
+        default_arr = (ctypes.c_double * self.p_len).in_dll(self.lib, f"{self.prefix}_default_p")
+        self.default_p = np.ctypeslib.as_array(default_arr).copy()
+
+        self._y_buf = np.zeros(self.y_len, dtype=np.float64)
+        self._dx_buf = np.zeros(self.n_state, dtype=np.float64)
+        self._y_ptr = self._y_buf.ctypes.data_as(dptr)
+        self._dx_ptr = self._dx_buf.ctypes.data_as(dptr)
+        self._dptr = dptr
+
+    def y_slot(self, name: str) -> int:
+        idx = int(self._y_slot(name.encode("ascii")))
+        if idx < 0:
+            raise KeyError(f"Unknown y slot '{name}' in {self.prefix}")
+        return idx
+
+    def p_slot(self, name: str) -> int:
+        idx = int(self._p_slot(name.encode("ascii")))
+        if idx < 0:
+            raise KeyError(f"Unknown p slot '{name}' in {self.prefix}")
+        return idx
+
+    def make_params(self, overrides: Mapping[str, float | np.ndarray | list[float] | tuple[float, ...]]) -> np.ndarray:
+        p = self.default_p.copy()
+        for k, v in overrides.items():
+            idx = self.p_slot(k)
+            arr = np.atleast_1d(np.asarray(v, dtype=np.float64))
+            p[idx : idx + arr.size] = arr
+        rc = self._init_params(p.ctypes.data_as(self._dptr))
+        if rc != 0:
+            raise RuntimeError(f"init_params returned {rc}")
+        return p
+
+    def rhs(self, t: float, x: np.ndarray, p: np.ndarray) -> np.ndarray:
+        self._y_buf[: self.n_state] = x
+        rc = self._rhs(float(t), self._y_ptr, p.ctypes.data_as(self._dptr), self._dx_ptr)
+        if rc != 0:
+            raise RuntimeError(f"derivative_rhs failed with {rc} at t={t}")
+        return self._dx_buf.copy()
+
+    def refresh(self, t: float, x: np.ndarray, p: np.ndarray) -> np.ndarray:
+        y = np.zeros(self.y_len, dtype=np.float64)
+        y[: self.n_state] = x
+        rc = self._refresh(float(t), y.ctypes.data_as(self._dptr), p.ctypes.data_as(self._dptr))
+        if rc != 0:
+            raise RuntimeError(f"refresh_algebraics failed with {rc} at t={t}")
+        return y
