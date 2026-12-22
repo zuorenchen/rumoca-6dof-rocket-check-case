@@ -60,7 +60,7 @@ package USStandardAtmosphere1976 "7-layer analytic US Standard Atmosphere 1976 w
     H_m := if H_raw < 0.0 then 0.0 elseif H_raw > H7 then H7 else H_raw;
   end geopotentialAlt;
 
-  function temperature "Ambient temperature [K] as a function of geometric altitude h [m]"
+  function temperatureRaw "Unclipped ambient temperature [K] (>0 everywhere for AD safety)"
     input Real h_m;
     output Real T_K;
   protected
@@ -74,9 +74,9 @@ package USStandardAtmosphere1976 "7-layer analytic US Standard Atmosphere 1976 w
       elseif H <= H5 then T4
       elseif H <= H6 then T5 + L5 * (H - H5)
       else T6 + L6 * (H - H6);
-  end temperature;
+  end temperatureRaw;
 
-  function pressure "Ambient pressure [Pa] as a function of geometric altitude h [m]"
+  function pressureRaw "Unclipped ambient pressure [Pa] (>0 everywhere)"
     input Real h_m;
     output Real P_Pa;
   protected
@@ -96,24 +96,48 @@ package USStandardAtmosphere1976 "7-layer analytic US Standard Atmosphere 1976 w
       elseif H <= H5 then P4 * exp(-g0_over_R * (H - H4) / T4)
       elseif H <= H6 then P5 * (T5 / t5) ^ (g0_over_R / L5)
       else P6 * (T6 / t6) ^ (g0_over_R / L6);
-  end pressure;
+  end pressureRaw;
 
-  function density "Ambient air density [kg/m^3], forced to 0 above 86 km (NESC Case 17)"
-    input Real h_m;
-    output Real rho;
-  protected
-    Real T_K;
-    Real P_Pa;
-  algorithm
-    T_K := temperature(h_m);
-    P_Pa := pressure(h_m);
-    rho := if h_m > Constants.atmos_cutoff_m then 0.0 else P_Pa / (Constants.R_air * T_K);
-  end density;
-
-  function speedOfSound "Speed of sound [m/s] as a function of geometric altitude h [m]"
+  function speedOfSoundRaw "Unclipped speed of sound [m/s] (>0 everywhere for AD safety)"
     input Real h_m;
     output Real a_sound;
   algorithm
-    a_sound := sqrt(Constants.gamma_air * Constants.R_air * temperature(h_m));
+    a_sound := sqrt(Constants.gamma_air * Constants.R_air * temperatureRaw(h_m));
+  end speedOfSoundRaw;
+
+  function temperature "Ambient temperature [K], zeroed above 86 km (NESC Case 17)"
+    input Real h_m;
+    output Real T_K;
+  algorithm
+    T_K := if h_m > Constants.atmos_cutoff_m then 0.0 else temperatureRaw(h_m);
+  end temperature;
+
+  function pressure "Ambient pressure [Pa], zeroed above 86 km (NESC Case 17)"
+    input Real h_m;
+    output Real P_Pa;
+  algorithm
+    P_Pa := if h_m > Constants.atmos_cutoff_m then 0.0 else pressureRaw(h_m);
+  end pressure;
+
+  function density "Ambient air density [kg/m^3], zeroed above 86 km (NESC Case 17)"
+    input Real h_m;
+    output Real rho;
+  algorithm
+    rho := if h_m > Constants.atmos_cutoff_m then 0.0 else pressureRaw(h_m) / (Constants.R_air * temperatureRaw(h_m));
+  end density;
+
+  function speedOfSound "Speed of sound [m/s], zeroed above 86 km (NESC Case 17)"
+    input Real h_m;
+    output Real a_sound;
+  algorithm
+    a_sound := if h_m > Constants.atmos_cutoff_m then 0.0 else speedOfSoundRaw(h_m);
   end speedOfSound;
+
+  function machNumber "Mach number, zeroed above 86 km without dividing by zero"
+    input Real tas_m_s;
+    input Real h_m;
+    output Real mach;
+  algorithm
+    mach := if h_m > Constants.atmos_cutoff_m then 0.0 else tas_m_s / speedOfSoundRaw(h_m);
+  end machNumber;
 end USStandardAtmosphere1976;

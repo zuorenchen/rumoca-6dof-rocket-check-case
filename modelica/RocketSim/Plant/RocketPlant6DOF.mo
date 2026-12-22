@@ -19,12 +19,16 @@ model RocketPlant6DOF "Minimal 14-state variable-mass 6-DoF rocket plant in ECI 
   parameter Real qnorm_gain = 1.0 "Baumgarte quaternion norm stabilization gain [1/s]";
   parameter Real use_smooth_aero = 0.0 "0 = exact NESC tables, 1 = smooth C-inf surrogate";
 
-  // External zero-delay control inputs
+  // External zero-delay control inputs (scalarized for 9-channel CasADi/JAX ODE AD)
   input Real stage1_cmd = 0.0 "Stage 1 firing flag [0..1]";
   input Real stage2_cmd = 0.0 "Stage 2 firing flag [0..1]";
   input Real staged_cmd = 0.0 "0 = Stage 1 attached, 1 = Stage 1 jettisoned";
-  input Real F_ctrl_b[3] = {0.0, 0.0, 0.0} "Ideal external control force in body frame [N]";
-  input Real M_ctrl_b[3] = {0.0, 0.0, 0.0} "Ideal external control moment in body frame [N*m]";
+  input Real F_ctrl_bx = 0.0 "Ideal external control force X in body frame [N]";
+  input Real F_ctrl_by = 0.0 "Ideal external control force Y in body frame [N]";
+  input Real F_ctrl_bz = 0.0 "Ideal external control force Z in body frame [N]";
+  input Real M_ctrl_bx = 0.0 "Ideal external control moment L in body frame [N*m]";
+  input Real M_ctrl_by = 0.0 "Ideal external control moment M in body frame [N*m]";
+  input Real M_ctrl_bz = 0.0 "Ideal external control moment N in body frame [N*m]";
 
   // Minimal 14 continuous states (13 effective + quaternion unit norm)
   Real r_eci[3](start = r_start, each fixed = true) "ECI position [m]";
@@ -100,7 +104,7 @@ equation
 
   // Air data
   tas_m_s = sqrt(v_rel_b[1] * v_rel_b[1] + v_rel_b[2] * v_rel_b[2] + v_rel_b[3] * v_rel_b[3]);
-  mach = tas_m_s / a_sound_m_s;
+  mach = Atmos.machNumber(tas_m_s, alt_m);
   qbar_Pa = 0.5 * rho_kg_m3 * tas_m_s * tas_m_s;
   ang = Aero.aeroAnglesDeg(v_rel_b);
   alpha_deg = ang[1];
@@ -118,9 +122,9 @@ equation
   M_aero_cm_b = Aero.aeroMomentCmBody(v_rel_b, qbar_Pa, F_aero_b, dxcg_fwd, use_smooth_aero);
 
   // Total wrench in body frame
-  F_tot_b = {F_thrust_x + F_aero_b[1] + F_ctrl_b[1], F_aero_b[2] + F_ctrl_b[2], F_aero_b[3] + F_ctrl_b[3]};
+  F_tot_b = {F_thrust_x + F_aero_b[1] + F_ctrl_bx, F_aero_b[2] + F_ctrl_by, F_aero_b[3] + F_ctrl_bz};
   F_tot_eci = C_ib * F_tot_b;
-  M_tot_b = {M_aero_cm_b[1] + M_ctrl_b[1], M_aero_cm_b[2] + M_ctrl_b[2], M_aero_cm_b[3] + M_ctrl_b[3]};
+  M_tot_b = {M_aero_cm_b[1] + M_ctrl_bx, M_aero_cm_b[2] + M_ctrl_by, M_aero_cm_b[3] + M_ctrl_bz};
 
   // Rotational coupling & jet damping: J*omega_dot = M - omega x (J*omega) - (1 - k_jet)*Jdot*omega
   gyro = {

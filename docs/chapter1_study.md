@@ -146,3 +146,14 @@ SIM 04 reports **`q_bo2 = -0.203484 deg/s`** — exact match to 5 significant di
 | Atmos 9 | `PassiveSphere6DOF` | `(0, 0, 0 ft)` | `[0, 1000, -1000]` | `[0, 0, 90]` | `[0, 0, 0]` | `1 slug`, `S=0.1963495 ft²`, `CD=0.1` | `30 s` |
 
 *(Note: Case 2 Vol. II Table 26 has a print typo listing altitude `0 ft`; the official `Atmos_02_sim_01.csv` confirms `30,000 ft`, matching prose §C.1.2.)*
+
+---
+
+## 6. Chapter 3 Validation Refinements
+
+Comparing the initial implementation against `Atmos_17_sim_04.csv` identified three additional source-level details that reduced the final `t = 200 s` 3D ECI position difference from **40.08 ft** to **~8.09 ft** (well inside the ~21.8 ft SIM 04–SIM 05 spread):
+
+1. **Propulsion standard gravity (`g₀ = 9.80665 m/s²`):** Although `twostage_prop.dml` writes the truncated literal `9.8066`, vector-projected burnout and staging instants in `Atmos_17_sim_04.csv` (`t_bo1 = 37.380642 s`, `t_stage = 134.170644 s`, `t_bo2 = 195.364140 s`) match standard gravity `9.80665 m/s²` (`37.380642 s`, `134.170642 s`, `195.364138 s`) to ~2 microseconds.
+2. **Staging CM kinematic handoff (`Δx_CM = 4.623662 m`):** At stage separation (`PHASE_COAST → PHASE_S2_BURN`), jettisoning empty Stage 1 shifts the tracked vehicle CM forward along `+x_b` from `9.421642 m` to `4.797980 m` aft of nose (`Δx_CM = 4.623662 m = 15.169495 ft`). Applying `r_eci += C_ib Δr_b` and `v_eci += C_ib (ω_b × Δr_b)` in the external controller matches the step in `Atmos_17_sim_04.csv` and `Atmos_17_sim_05.csv` at `t = 134.17 -> 134.18 s`.
+3. **86 km telemetry zeroing:** Above `86,000 m`, `Atmos_17_sim_04.csv` zeros not only air density `ρ`, but also reported `T`, `P`, `a`, and `Mach`. Separating internal AD-safe `temperatureRaw` / `pressureRaw` / `speedOfSoundRaw` helpers from the clipped output functions preserves exact SIM 04 telemetry parity with zero divisions by zero in AD.
+

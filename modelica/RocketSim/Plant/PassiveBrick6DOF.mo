@@ -77,7 +77,7 @@ equation
   a_sound_m_s = Atmos.speedOfSound(alt_m);
 
   tas_m_s = sqrt(v_rel_b[1] * v_rel_b[1] + v_rel_b[2] * v_rel_b[2] + v_rel_b[3] * v_rel_b[3]);
-  mach = tas_m_s / a_sound_m_s;
+  mach = Atmos.machNumber(tas_m_s, alt_m);
   qbar_Pa = 0.5 * rho_kg_m3 * tas_m_s * tas_m_s;
   F_aero_b = (-0.5 * rho_kg_m3 * S_ref_m2 * CD * tas_m_s) * v_rel_b;
   F_aero_eci = C_ib * F_aero_b;

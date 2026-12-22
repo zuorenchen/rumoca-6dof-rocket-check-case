@@ -27,7 +27,8 @@ static const double SLUG2KG = 4.4482216152605 / 0.3048;
 typedef struct {
     int p_r_start, p_v_start, p_q_start, p_w_start, p_m_start;
     int p_k_jet, p_qnorm, p_smooth;
-    int p_s1, p_s2, p_staged, p_Fctrl, p_Mctrl;
+    int p_s1, p_s2, p_staged;
+    int p_Fx, p_Fy, p_Fz, p_Mx, p_My, p_Mz;
     int y_r_ecef, y_v_ned, y_lat, y_lon, y_alt, y_g, y_euler;
     int y_T, y_P, y_rho, y_a, y_mach, y_qbar, y_Faero, y_Maero;
 } Slots;
@@ -46,8 +47,12 @@ static Slots lookup_slots(void)
     s.p_s1      = RocketSim_Plant_RocketPlant6DOF_p_slot("stage1_cmd");
     s.p_s2      = RocketSim_Plant_RocketPlant6DOF_p_slot("stage2_cmd");
     s.p_staged  = RocketSim_Plant_RocketPlant6DOF_p_slot("staged_cmd");
-    s.p_Fctrl   = RocketSim_Plant_RocketPlant6DOF_p_slot("F_ctrl_b");
-    s.p_Mctrl   = RocketSim_Plant_RocketPlant6DOF_p_slot("M_ctrl_b");
+    s.p_Fx      = RocketSim_Plant_RocketPlant6DOF_p_slot("F_ctrl_bx");
+    s.p_Fy      = RocketSim_Plant_RocketPlant6DOF_p_slot("F_ctrl_by");
+    s.p_Fz      = RocketSim_Plant_RocketPlant6DOF_p_slot("F_ctrl_bz");
+    s.p_Mx      = RocketSim_Plant_RocketPlant6DOF_p_slot("M_ctrl_bx");
+    s.p_My      = RocketSim_Plant_RocketPlant6DOF_p_slot("M_ctrl_by");
+    s.p_Mz      = RocketSim_Plant_RocketPlant6DOF_p_slot("M_ctrl_bz");
 
     s.y_r_ecef = RocketSim_Plant_RocketPlant6DOF_y_slot("r_ecef");
     s.y_v_ned  = RocketSim_Plant_RocketPlant6DOF_y_slot("v_ned");
@@ -72,10 +77,12 @@ static void apply_cmd(double *p, const Slots *s, const ControlCmd *cmd)
     p[s->p_s1] = cmd->stage1_cmd;
     p[s->p_s2] = cmd->stage2_cmd;
     p[s->p_staged] = cmd->staged_cmd;
-    for (int i = 0; i < 3; ++i) {
-        p[s->p_Fctrl + i] = cmd->F_ctrl_b[i];
-        p[s->p_Mctrl + i] = cmd->M_ctrl_b[i];
-    }
+    p[s->p_Fx] = cmd->F_ctrl_b[0];
+    p[s->p_Fy] = cmd->F_ctrl_b[1];
+    p[s->p_Fz] = cmd->F_ctrl_b[2];
+    p[s->p_Mx] = cmd->M_ctrl_b[0];
+    p[s->p_My] = cmd->M_ctrl_b[1];
+    p[s->p_Mz] = cmd->M_ctrl_b[2];
 }
 
 static void dcm_to_quat(const double C[3][3], double q[4])
@@ -293,7 +300,7 @@ static double run_trajectory(double dt, FILE *csv_fp, StagingController *ctrl_ou
             double h_ev = find_root_step(&ctrl, t, h, y, p, y_next);
             t += h_ev;
             memcpy(y, y_next, sizeof(double) * Y_LEN);
-            staging_controller_transition(&ctrl, t, &y[13]);
+            staging_controller_transition(&ctrl, t, y);
             cmd = staging_controller_cmd(&ctrl);
             apply_cmd(p, &s, &cmd);
         } else {
@@ -322,7 +329,7 @@ static double now_sec(void)
 int main(int argc, char **argv)
 {
     const char *out_csv = (argc > 1) ? argv[1] : "results/case17_c.csv";
-    double dt = (argc > 2) ? atof(argv[2]) : 0.005;
+    double dt = (argc > 2) ? atof(argv[2]) : 0.002;
     int bench_runs = (argc > 3) ? atoi(argv[3]) : 200;
 
     FILE *fp = fopen(out_csv, "w");

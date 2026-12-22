@@ -29,6 +29,7 @@ typedef struct {
     double s1_empty_mass_kg;
     double s2_full_mass_kg;
     double s2_empty_mass_kg;
+    double delta_xcg_stage_m; /* CM forward shift along +x_b when dropping Stage 1 [m] */
 } StagingController;
 
 /* Initialize unguided Case 17 zero-delay staging controller. */
@@ -38,12 +39,13 @@ void staging_controller_init(StagingController *ctrl);
 ControlCmd staging_controller_cmd(const StagingController *ctrl);
 
 /* Return the event residual g(t, m) whose zero triggers the next phase transition
- * (or 0.0 when no discrete transition remains in PHASE_ORBIT). */
+ * (or 1.0 when no discrete transition remains in PHASE_ORBIT). */
 double staging_controller_event_fn(const StagingController *ctrl, double t, double m);
 
-/* Advance phase instantaneously at the exact event root and optionally jump mass.
+/* Advance phase instantaneously at the exact event root, updating mass and applying
+ * the physical CM position/velocity kinematic handoff at stage separation.
  * Returns 1 if a discrete transition occurred, 0 otherwise. */
-int staging_controller_transition(StagingController *ctrl, double t, double *m_io);
+int staging_controller_transition(StagingController *ctrl, double t, double y_state[14]);
 
 #ifdef __cplusplus
 }

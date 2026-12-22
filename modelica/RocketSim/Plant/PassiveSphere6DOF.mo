@@ -73,7 +73,7 @@ equation
   a_sound_m_s = Atmos.speedOfSound(alt_m);
 
   tas_m_s = sqrt(v_rel_b[1] * v_rel_b[1] + v_rel_b[2] * v_rel_b[2] + v_rel_b[3] * v_rel_b[3]);
-  mach = tas_m_s / a_sound_m_s;
+  mach = Atmos.machNumber(tas_m_s, alt_m);
   qbar_Pa = 0.5 * rho_kg_m3 * tas_m_s * tas_m_s;
 
   // Smooth isotropic drag: -0.5 * rho * S * CD * |v_rel| * v_rel

@@ -10,6 +10,7 @@ void staging_controller_init(StagingController *ctrl)
     ctrl->s1_empty_mass_kg = 134000.0;
     ctrl->s2_full_mass_kg  = 99000.0;
     ctrl->s2_empty_mass_kg = 19000.0;
+    ctrl->delta_xcg_stage_m = 9.421642 - 4.797980; /* 4.623662 m forward along +x_b */
 }
 
 ControlCmd staging_controller_cmd(const StagingController *ctrl)
@@ -57,22 +58,54 @@ double staging_controller_event_fn(const StagingController *ctrl, double t, doub
     }
 }
 
-int staging_controller_transition(StagingController *ctrl, double t, double *m_io)
+static void quat_rotate_vec(const double q[4], const double v[3], double out[3])
+{
+    double w = q[0], x = q[1], y = q[2], z = q[3];
+    double c00 = 1.0 - 2.0 * (y * y + z * z);
+    double c01 = 2.0 * (x * y - w * z);
+    double c02 = 2.0 * (x * z + w * y);
+    double c10 = 2.0 * (x * y + w * z);
+    double c11 = 1.0 - 2.0 * (x * x + z * z);
+    double c12 = 2.0 * (y * z - w * x);
+    double c20 = 2.0 * (x * z - w * y);
+    double c21 = 2.0 * (y * z + w * x);
+    double c22 = 1.0 - 2.0 * (x * x + y * y);
+    out[0] = c00 * v[0] + c01 * v[1] + c02 * v[2];
+    out[1] = c10 * v[0] + c11 * v[1] + c12 * v[2];
+    out[2] = c20 * v[0] + c21 * v[1] + c22 * v[2];
+}
+
+int staging_controller_transition(StagingController *ctrl, double t, double y_state[14])
 {
     switch (ctrl->phase) {
     case PHASE_S1_BURN:
         ctrl->t_bo1 = t;
-        *m_io = ctrl->s1_empty_mass_kg;
+        y_state[13] = ctrl->s1_empty_mass_kg;
         ctrl->phase = PHASE_COAST;
         return 1;
-    case PHASE_COAST:
+    case PHASE_COAST: {
         ctrl->t_stage = t;
-        *m_io = ctrl->s2_full_mass_kg; /* instantaneous first-stage jettison */
+        /* Shift tracked CM forward along +x_b upon first-stage jettison */
+        double dr_b[3] = {ctrl->delta_xcg_stage_m, 0.0, 0.0};
+        double dv_b[3] = {
+            0.0,
+             y_state[12] * ctrl->delta_xcg_stage_m,
+            -y_state[11] * ctrl->delta_xcg_stage_m
+        };
+        double dr_eci[3], dv_eci[3];
+        quat_rotate_vec(&y_state[6], dr_b, dr_eci);
+        quat_rotate_vec(&y_state[6], dv_b, dv_eci);
+        for (int i = 0; i < 3; ++i) {
+            y_state[i] += dr_eci[i];
+            y_state[3 + i] += dv_eci[i];
+        }
+        y_state[13] = ctrl->s2_full_mass_kg;
         ctrl->phase = PHASE_S2_BURN;
         return 1;
+    }
     case PHASE_S2_BURN:
         ctrl->t_bo2 = t;
-        *m_io = ctrl->s2_empty_mass_kg;
+        y_state[13] = ctrl->s2_empty_mass_kg;
         ctrl->phase = PHASE_ORBIT;
         return 1;
     case PHASE_ORBIT:

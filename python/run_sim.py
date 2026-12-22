@@ -156,7 +156,14 @@ def run_case17(k_jet: float = 0.5, out_name: str = "case17_rumoca.csv", dt_out: 
         r_start=r0, v_start=v0, q_start=q0, omega_start=w0,
         m_start=m0, k_jet=k_jet, qnorm_gain=1.0, use_smooth_aero=0.0,
     ))
-    cmd_slots = {k: plant.p_slot(k) for k in ["stage1_cmd", "stage2_cmd", "staged_cmd", "F_ctrl_b", "M_ctrl_b"]}
+    cmd_slots = {
+        k: plant.p_slot(k)
+        for k in [
+            "stage1_cmd", "stage2_cmd", "staged_cmd",
+            "F_ctrl_bx", "F_ctrl_by", "F_ctrl_bz",
+            "M_ctrl_bx", "M_ctrl_by", "M_ctrl_bz",
+        ]
+    }
     ctrl = StagingController()
     t_end = 200.0
     t_grid = np.round(np.arange(0.0, t_end + 0.5 * dt_out, dt_out), 6)

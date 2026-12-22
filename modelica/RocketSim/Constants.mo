@@ -18,8 +18,8 @@ package Constants "WGS-84, J2 gravitation, US76 atmosphere, propulsion, and unit
   constant Real C20_bar = -4.84166774985e-4 "Normalized C2,0 harmonic";
   constant Real J2 = 1.082629821313305e-3 "Un-normalized J2 = -sqrt(5)*C20_bar";
 
-  // Propulsion standard gravity literal from twostage_prop.dml
-  constant Real g0_prop = 9.8066 "Propulsion Isp gravity constant [m/s^2]";
+  // Standard gravity used by NESC SIM 04/05 propulsion (twostage_prop.dml truncates to 9.8066)
+  constant Real g0_prop = 9.80665 "Propulsion Isp gravity constant [m/s^2]";
 
   // U.S. Standard Atmosphere 1976 constants
   constant Real r0_us76 = 6356766.0 "Effective Earth radius for geopotential altitude [m]";

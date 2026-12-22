@@ -34,7 +34,8 @@ def test_ic_builder_matches_sim04_row0() -> None:
     )
     assert math.isclose(r0[0] / FT2M, float(row0["eiPosition_ft_X"]), rel_tol=1e-11)
     assert math.isclose(r0[1], 0.0, abs_tol=1e-9)
-    assert math.isclose(v0[0] / FT2M, float(row0["eiVelocity_ft_s_X"]), rel_tol=1e-11)
+    # NESC IC table rounds 0.1 m/s = 0.328083989501 ft/s to 8 digits (-0.32808399)
+    assert math.isclose(v0[0] / FT2M, float(row0["eiVelocity_ft_s_X"]), rel_tol=1e-8)
     assert math.isclose(v0[1] / FT2M, float(row0["eiVelocity_ft_s_Y"]), rel_tol=1e-11)
     assert math.isclose(np.linalg.norm(q0), 1.0, abs_tol=1e-15)
     assert math.isclose(math.degrees(w0[1]), float(row0["bodyAngularRateWrtEi_deg_s_Pitch"]), rel_tol=1e-9)
@@ -49,7 +50,8 @@ def test_rocket_t0_environment_and_aero_vs_sim04() -> None:
         r_start=r0, v_start=v0, q_start=q0, omega_start=w0,
         m_start=314000.0, k_jet=0.5, qnorm_gain=1.0, use_smooth_aero=0.0,
         stage1_cmd=1.0, stage2_cmd=0.0, staged_cmd=0.0,
-        F_ctrl_b=[0.0, 0.0, 0.0], M_ctrl_b=[0.0, 0.0, 0.0],
+        F_ctrl_bx=0.0, F_ctrl_by=0.0, F_ctrl_bz=0.0,
+        M_ctrl_bx=0.0, M_ctrl_by=0.0, M_ctrl_bz=0.0,
     ))
     x0 = np.concatenate([r0, v0, q0, w0, [314000.0]])
     y = plant.refresh(0.0, x0, p)
@@ -78,10 +80,14 @@ def test_us76_density_cutoff_above_86km() -> None:
     p = plant.make_params(dict(
         r_start=r0, v_start=v0, q_start=q0, omega_start=w0,
         stage1_cmd=0.0, stage2_cmd=0.0, staged_cmd=0.0,
-        F_ctrl_b=[0.0, 0.0, 0.0], M_ctrl_b=[0.0, 0.0, 0.0],
+        F_ctrl_bx=0.0, F_ctrl_by=0.0, F_ctrl_bz=0.0,
+        M_ctrl_bx=0.0, M_ctrl_by=0.0, M_ctrl_bz=0.0,
     ))
     y = plant.refresh(0.0, np.concatenate([r0, v0, q0, w0, [134000.0]]), p)
     assert y[plant.y_slot("alt_m")] > 86000.0
+    assert y[plant.y_slot("T_K")] == 0.0
+    assert y[plant.y_slot("P_Pa")] == 0.0
     assert y[plant.y_slot("rho_kg_m3")] == 0.0
+    assert y[plant.y_slot("a_sound_m_s")] == 0.0
+    assert y[plant.y_slot("mach")] == 0.0
     assert y[plant.y_slot("qbar_Pa")] == 0.0
-    assert y[plant.y_slot("T_K")] > 180.0

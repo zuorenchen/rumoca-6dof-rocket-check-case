@@ -30,7 +30,7 @@ def load_jax_rhs():
 
 def run_c_benchmark() -> str:
     out = subprocess.check_output(
-        [str(BUILD_DIR / "run_case17_c"), str(REPO_ROOT / "results" / "case17_c.csv"), "0.005", "500"],
+        [str(BUILD_DIR / "run_case17_c"), str(REPO_ROOT / "results" / "case17_c.csv"), "0.002", "200"],
         text=True,
     )
     return out.strip()
@@ -44,8 +44,7 @@ def run_jax_benchmark(batch_size: int = 1024, n_steps: int = 200) -> dict[str, f
     )
     x0 = jnp.array(np.concatenate([r0, v0, q0, w0, [314000.0]]), dtype=jnp.float64)
     u0 = jnp.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=jnp.float64)
-    # Parameter vector order matches RocketPlant6DOF declaration order (check p_default if exposed)
-    p0 = jnp.array(mod.p_default, dtype=jnp.float64) if hasattr(mod, "p_default") else jnp.array([], dtype=jnp.float64)
+    p0 = jnp.array(mod.DEFAULT_P, dtype=jnp.float64)
 
     batch_rhs = jax.jit(jax.vmap(lambda t, x, u: rhs_fn(t, x, u, p0), in_axes=(None, 0, None)))
     X = jnp.tile(x0, (batch_size, 1))

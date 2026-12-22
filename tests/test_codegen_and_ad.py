@@ -72,29 +72,31 @@ def test_casadi_symbolic_jacobians_table_and_smooth() -> None:
     Jx_fn = ca.Function("Jx", [t_sym, x_sym, u_sym, p_sym], [ca.jacobian(xdot, x_sym)])
     Ju_fn = ca.Function("Ju", [t_sym, x_sym, u_sym, p_sym], [ca.jacobian(xdot, u_sym)])
 
-    p_def = np.array(mod.p_default, dtype=float) if hasattr(mod, "p_default") else np.zeros(n_p)
+    p_def = np.array(mod.DEFAULT_P, dtype=float)
+    assert n_p == len(p_def)
+    assert int(rhs.size1_in(2)) == 9
     # Test both exact tables (use_smooth_aero = 0) and smooth surrogate (use_smooth_aero = 1)
     for smooth in (0.0, 1.0):
         p_val = p_def.copy()
-        if n_p >= 3:
-            p_val[-1] = smooth
+        p_val[-1] = smooth
         Jx = np.array(Jx_fn(10.0, x_val, u_val, p_val))
         Ju = np.array(Ju_fn(10.0, x_val, u_val, p_val))
         assert Jx.shape == (14, 14) and np.all(np.isfinite(Jx))
         assert Ju.shape == (14, 9) and np.all(np.isfinite(Ju))
-        assert np.linalg.norm(Ju[:, 3:6]) > 0.0  # F_ctrl_b affects vdot
-        assert np.linalg.norm(Ju[:, 6:9]) > 0.0  # M_ctrl_b affects omegadot
+        assert np.linalg.norm(Ju[:, 3:6]) > 0.0  # F_ctrl_bx..bz affects vdot
+        assert np.linalg.norm(Ju[:, 6:9]) > 0.0  # M_ctrl_bx..bz affects omegadot
 
 
 def test_jax_jit_vmap_and_jacfwd() -> None:
     mod = _load_mod(BUILD_DIR / "jax" / "RocketPlant6DOF_jax.py", "rocket_jax")
     rhs = mod.rhs
+    assert mod.N_U == 9
     r0, v0, q0, w0 = build_eci_ic(
         0.0, 0.0, 0.0, (0.0, 0.0, -0.32808399), (0.0, 55.22, 90.0), (0.0, 0.0, 0.0)
     )
     x_val = jnp.array(np.concatenate([r0 + np.array([2000.0, 1000.0, 0.0]), v0 + np.array([150.0, 200.0, 10.0]), q0, w0 + np.array([0.0, -0.01, 0.0]), [260000.0]]), dtype=jnp.float64)
     u_val = jnp.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=jnp.float64)
-    p_val = jnp.array(mod.p_default, dtype=jnp.float64) if hasattr(mod, "p_default") else jnp.array([], dtype=jnp.float64)
+    p_val = jnp.array(mod.DEFAULT_P, dtype=jnp.float64)
 
     batch = jnp.tile(x_val, (16, 1))
     out = jax.jit(jax.vmap(lambda x: rhs(10.0, x, u_val, p_val)))(batch)
