@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import csv
+import json
 import math
+import time
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +128,7 @@ def run_passive_case(case_id: str) -> Path:
     p = plant.make_params(params)
     x0 = np.concatenate([r0, v0, q0, w0])
     t_eval = np.round(np.arange(0.0, t_end + 0.5 * dt_out, dt_out), 6)
+    t_wall0 = time.perf_counter()
     sol = solve_ivp(
         lambda t, x: plant.rhs(t, x, p),
         (0.0, t_end),
@@ -135,12 +138,24 @@ def run_passive_case(case_id: str) -> Path:
         rtol=1e-12,
         atol=1e-12,
     )
+    solve_s = time.perf_counter() - t_wall0
     if not sol.success:
         raise RuntimeError(f"{case_id} integration failed: {sol.message}")
     out_csv = RESULTS_DIR / f"{case_id.lower()}_rumoca.csv"
     _write_csv(out_csv, sol.t, sol.y.T, [p] * sol.t.size, plant, is_rocket=False)
-    print(f"[ok] {case_id}: {sol.t.size} rows -> {out_csv.relative_to(REPO_ROOT)}")
-    return out_csv
+    total_s = time.perf_counter() - t_wall0
+    print(
+        f"[ok] {case_id}: {sol.t.size} rows, solve={solve_s*1000:.1f} ms "
+        f"({t_end/solve_s:.0f}x RT), total={total_s*1000:.1f} ms -> {out_csv.relative_to(REPO_ROOT)}"
+    )
+    return {
+        "case": case_id,
+        "csv": out_csv,
+        "sim_duration_s": t_end,
+        "solve_ms": solve_s * 1000.0,
+        "total_ms": total_s * 1000.0,
+        "solve_rtf": t_end / solve_s,
+    }
 
 
 def run_case17(k_jet: float = 0.5, out_name: str = "case17_rumoca.csv", dt_out: float = 0.01) -> dict[str, Any]:
@@ -175,6 +190,8 @@ def run_case17(k_jet: float = 0.5, out_name: str = "case17_rumoca.csv", dt_out: 
     xs_out: list[np.ndarray] = []
     ps_out: list[np.ndarray] = []
 
+    t_wall0 = time.perf_counter()
+    solve_s = 0.0
     while t_cur < t_end - 1e-13:
         cmd = ctrl.command(t_cur, x_cur)
         p_phase = ctrl.apply_to_params(p_base, cmd_slots, cmd)
@@ -190,6 +207,7 @@ def run_case17(k_jet: float = 0.5, out_name: str = "case17_rumoca.csv", dt_out: 
             ev.direction = -1.0  # type: ignore[attr-defined]
             events = ev
 
+        ts0 = time.perf_counter()
         sol = solve_ivp(
             lambda t, x, _p=p_phase: plant.rhs(t, x, _p),
             (t_cur, t_seg_end),
@@ -201,6 +219,7 @@ def run_case17(k_jet: float = 0.5, out_name: str = "case17_rumoca.csv", dt_out: 
             atol=1e-12,
             max_step=0.25,
         )
+        solve_s += time.perf_counter() - ts0
         if not sol.success:
             raise RuntimeError(f"Case 17 phase {ctrl.phase} failed: {sol.message}")
 
@@ -230,12 +249,20 @@ def run_case17(k_jet: float = 0.5, out_name: str = "case17_rumoca.csv", dt_out: 
     x_all = np.vstack(xs_out)
     out_csv = RESULTS_DIR / out_name
     _write_csv(out_csv, t_all, x_all, ps_out, plant, is_rocket=True)
+    total_s = time.perf_counter() - t_wall0
     print(
         f"[ok] Case 17 (k_jet={k_jet}): t_bo1={ctrl.t_bo1:.9f} s, "
-        f"t_stage={ctrl.t_stage:.9f} s, t_bo2={ctrl.t_bo2:.9f} s -> {out_csv.relative_to(REPO_ROOT)}"
+        f"t_stage={ctrl.t_stage:.9f} s, t_bo2={ctrl.t_bo2:.9f} s, "
+        f"solve={solve_s*1000:.1f} ms ({t_end/solve_s:.0f}x RT), total={total_s*1000:.1f} ms "
+        f"-> {out_csv.relative_to(REPO_ROOT)}"
     )
     return {
+        "case": "Atmos_17",
         "csv": out_csv,
+        "sim_duration_s": t_end,
+        "solve_ms": solve_s * 1000.0,
+        "total_ms": total_s * 1000.0,
+        "solve_rtf": t_end / solve_s,
         "t_bo1": ctrl.t_bo1,
         "t_stage": ctrl.t_stage,
         "t_bo2": ctrl.t_bo2,
@@ -244,9 +271,25 @@ def run_case17(k_jet: float = 0.5, out_name: str = "case17_rumoca.csv", dt_out: 
 
 
 def main() -> None:
+    timings: dict[str, Any] = {}
     for cid in ["Atmos_01", "Atmos_02", "Atmos_06", "Atmos_09"]:
-        run_passive_case(cid)
-    run_case17(k_jet=0.5, out_name="case17_rumoca.csv")
+        res = run_passive_case(cid)
+        timings[cid] = {
+            "sim_duration_s": res["sim_duration_s"],
+            "solve_ms": res["solve_ms"],
+            "total_ms": res["total_ms"],
+            "solve_rtf": res["solve_rtf"],
+        }
+    c17 = run_case17(k_jet=0.5, out_name="case17_rumoca.csv")
+    timings["Atmos_17"] = {
+        "sim_duration_s": c17["sim_duration_s"],
+        "solve_ms": c17["solve_ms"],
+        "total_ms": c17["total_ms"],
+        "solve_rtf": c17["solve_rtf"],
+    }
+    timings_path = RESULTS_DIR / "sim_timings.json"
+    timings_path.parent.mkdir(parents=True, exist_ok=True)
+    timings_path.write_text(json.dumps(timings, indent=2) + "\n")
 
 
 if __name__ == "__main__":

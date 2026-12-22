@@ -3,6 +3,7 @@ build/
 results/*.csv
 results/junit.xml
 results/ci_summary.md
+results/sim_timings.json
 __pycache__/
 *.py[cod]
 .pytest_cache/

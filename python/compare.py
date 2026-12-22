@@ -243,24 +243,47 @@ def make_plots(passive_res: list[dict[str, Any]], c17: dict[str, Any]) -> None:
     plt.close(fig)
 
 
-def _append_markdown_summary(path: Path, passive_res: list[dict[str, Any]], c17: dict[str, Any]) -> None:
+def _load_timings() -> dict[str, dict[str, float]]:
+    import json
+
+    tpath = RESULTS_DIR / "sim_timings.json"
+    if not tpath.exists():
+        return {}
+    return json.loads(tpath.read_text(encoding="utf-8"))
+
+
+def _fmt_timing(timings: dict[str, dict[str, float]], key: str) -> tuple[str, str]:
+    entry = timings.get(key)
+    if not entry:
+        return "—", "—"
+    return f"{entry['solve_ms']:.1f}", f"{entry['solve_rtf']:.0f}×"
+
+
+def _append_markdown_summary(
+    path: Path,
+    passive_res: list[dict[str, Any]],
+    c17: dict[str, Any],
+    timings: dict[str, dict[str, float]],
+) -> None:
     lines = [
         "## NESC 6-DoF Validation Summary",
         "",
         "### Passive Stepping-Stone Cases (`t = 30 s`, final 3D diff vs SIM 04)",
-        "| Case | vs SIM 04 [ft] | Best Ensemble [ft] |",
-        "|---|---:|---:|",
+        "| Case | vs SIM 04 [ft] | Best Ensemble [ft] | Py DOP853 Solve [ms] | RTF |",
+        "|---|---:|---:|---:|---:|",
     ]
     for entry in passive_res:
         sim04_err = next((s["final_pos_err_ft"] for s in entry["sims"] if s["sim"].endswith("sim_04")), math.nan)
         best_err = min(s["final_pos_err_ft"] for s in entry["sims"])
-        lines.append(f"| `{entry['case']}` | {sim04_err:.3f} | {best_err:.3f} |")
+        ms_s, rtf_s = _fmt_timing(timings, entry["case"])
+        lines.append(f"| `{entry['case']}` | {sim04_err:.3f} | {best_err:.3f} | {ms_s} | {rtf_s} |")
 
+    ms17, rtf17 = _fmt_timing(timings, "Atmos_17")
     lines.extend([
         "",
         "### Check-case 17 (`t = 200 s`, 3D ECI position diff vs SIM 04)",
-        "| Run | S1 Burn [ft] | Coast [ft] | S2 Burn [ft] | Orbit [ft] | Final (`200 s`) [ft] |",
-        "|---|---:|---:|---:|---:|---:|",
+        "| Run | S1 Burn [ft] | Coast [ft] | S2 Burn [ft] | Orbit [ft] | Final (`200 s`) [ft] | Solve [ms] | RTF |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
     ])
     p = c17["phases"]
     keys = [
@@ -272,17 +295,17 @@ def _append_markdown_summary(path: Path, passive_res: list[dict[str, Any]], c17:
     lines.append(
         "| **Rumoca (Py DOP853)** | "
         + " | ".join(f"{p[k]['py_max_ft']:.3f}" for k in keys)
-        + f" | **{c17['dr_py_04'][-1]:.4f}** |"
+        + f" | **{c17['dr_py_04'][-1]:.4f}** | {ms17} | {rtf17} |"
     )
     lines.append(
         "| **Rumoca (C99 RK4, `dt=2 ms`)** | "
         + " | ".join(f"{p[k]['c_max_ft']:.3f}" for k in keys)
-        + f" | **{c17['dr_c_04'][-1]:.4f}** |"
+        + f" | **{c17['dr_c_04'][-1]:.4f}** | — | — |"
     )
     lines.append(
         "| NESC SIM 05 (1 kHz ref) | "
         + " | ".join(f"{p[k]['05_max_ft']:.3f}" for k in keys)
-        + f" | {c17['dr_05_04'][-1]:.4f} |"
+        + f" | {c17['dr_05_04'][-1]:.4f} | — | — |"
     )
     lines.append("")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -299,15 +322,18 @@ def main() -> None:
 
     passive_res = [compare_passive_case(c) for c in ["Atmos_01", "Atmos_02", "Atmos_06", "Atmos_09"]]
     c17 = compare_case17()
+    timings = _load_timings()
     make_plots(passive_res, c17)
 
-    print("=== Passive Stepping-Stone Cases (3D ECI final pos diff [ft]) ===")
+    print("=== Passive Stepping-Stone Cases (3D ECI final pos diff [ft] & Py DOP853 runtime) ===")
     for entry in passive_res:
         errs = ", ".join(f"{s['sim']}:{s['final_pos_err_ft']:.3f}" for s in entry["sims"])
-        print(f"  {entry['case']}: {errs}")
+        ms_s, rtf_s = _fmt_timing(timings, entry["case"])
+        print(f"  {entry['case']} (solve={ms_s} ms, {rtf_s} RT): {errs}")
 
     print("\n=== Case 17 3D ECI Position Diff at t = 200 s [ft] ===")
-    print(f"  Rumoca (Py DOP853) vs SIM 04: {c17['dr_py_04'][-1]:.4f} ft (max {np.max(c17['dr_py_04']):.4f} ft)")
+    ms17, rtf17 = _fmt_timing(timings, "Atmos_17")
+    print(f"  Rumoca (Py DOP853) vs SIM 04: {c17['dr_py_04'][-1]:.4f} ft (max {np.max(c17['dr_py_04']):.4f} ft, solve={ms17} ms, {rtf17} RT)")
     print(f"  Rumoca (C99 RK4)   vs SIM 04: {c17['dr_c_04'][-1]:.4f} ft (max {np.max(c17['dr_c_04']):.4f} ft)")
     print(f"  NESC SIM 05 (1kHz) vs SIM 04: {c17['dr_05_04'][-1]:.4f} ft (max {np.max(c17['dr_05_04']):.4f} ft)")
     print(f"  Rumoca (Py) vs Rumoca (C99):  {c17['dr_py_c'][-1]:.4f} ft")
@@ -324,7 +350,7 @@ def main() -> None:
         )
 
     if args.markdown_summary:
-        _append_markdown_summary(Path(args.markdown_summary), passive_res, c17)
+        _append_markdown_summary(Path(args.markdown_summary), passive_res, c17, timings)
 
 
 if __name__ == "__main__":
