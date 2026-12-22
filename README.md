@@ -1,5 +1,7 @@
 # Rumoca 6-DoF Rocket Simulator — NESC Check-Case Validation
 
+[![6-DoF CI Pipeline](https://github.com/zuorenchen/rumoca-6dof-rocket-check-case/actions/workflows/ci.yml/badge.svg)](https://github.com/zuorenchen/rumoca-6dof-rocket-check-case/actions/workflows/ci.yml)
+
 Minimal-state 6-DoF rocket simulator written in Modelica for [Rumoca](https://rumoca.cognipilot.org/) (`0.11.1`), paired with an external zero-delay staging controller in C99 and Python, validated against the [NASA NESC 2015 Six-Degree-of-Freedom Flight Simulation Check-cases](https://nescacademy.nasa.gov/flightsim/2015) — primarily **Atmospheric Check-case 17 (Unguided Two-Stage Rocket Launch)** plus passive stepping-stone **Cases 1, 2, 6, and 9**.
 
 - **Case 17 accuracy:** **8.09 ft** (Python DOP853) / **9.02 ft** (native C99 RK4, `dt = 2 ms`) 3D ECI position error vs NASA SIM 04 at `t = 200 s` — tighter than NASA's own SIM 05 (`21.80 ft` vs SIM 04).
@@ -65,24 +67,19 @@ See [docs/chapter1_study.md](docs/chapter1_study.md) for why explicit quaternion
 ## Quick Start
 
 ```bash
-# 1. Install Python dependencies (rumoca 0.11.1 + gcc/make required)
-pip install numpy scipy matplotlib pytest casadi "jax[cpu]" rumoca
+# 1. Install Python dependencies (rumoca 0.11.x + gcc/make required)
+pip install -r requirements.txt
 
-# 2. Download NASA NESC check-case models & reference CSVs into reference/
-python3 python/fetch_reference.py
-
-# 3. Compile Modelica plants -> C99/CasADi/JAX + shared libs + native C99 runner
-make all
-
-# 4. Run Case 17 (C99) and all cases (Python DOP853), then compare & plot
-./build/run_case17_c results/case17_c.csv 0.002 200
-python3 python/run_sim.py
-python3 python/compare.py
-
-# 5. Run full test suite & HIL/ML benchmarks
-pytest -v
-python3 python/benchmark.py
+# 2. Run the full local pipeline end-to-end:
+#    fetch -> build plants & C99 runner -> simulate -> validate/plot -> pytest -> benchmark
+make pipeline
 ```
+
+Individual `Makefile` targets are also available: `make fetch`, `make all`, `make sim`, `make validate`, `make test`, `make benchmark`, `make secret-check`, and `make clean`.
+
+### Automated CI Pipelines (GitHub Actions)
+- **[`.github/workflows/ci.yml`](.github/workflows/ci.yml):** Runs on pushes and PRs to `main` (and manual dispatch). Executes secret/path hygiene scanning, caches NASA NESC 2015 reference data, compiles Modelica plants to C99/CasADi/JAX, runs C99 and Python check-cases, posts validation & benchmark tables to the job summary, enforces `pytest` gates (JUnit XML), and uploads plots and generated code as artifacts (`retention-days: 14`).
+- **[`.github/workflows/rumoca-compat.yml`](.github/workflows/rumoca-compat.yml):** Runs weekly (Mondays 06:00 UTC) and on manual dispatch against the latest PyPI `rumoca` release to catch upstream compiler regressions early.
 
 ---
 

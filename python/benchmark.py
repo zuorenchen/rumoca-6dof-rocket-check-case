@@ -28,9 +28,9 @@ def load_jax_rhs():
     return mod
 
 
-def run_c_benchmark() -> str:
+def run_c_benchmark(c_runs: int = 200) -> str:
     out = subprocess.check_output(
-        [str(BUILD_DIR / "run_case17_c"), str(REPO_ROOT / "results" / "case17_c.csv"), "0.002", "200"],
+        [str(BUILD_DIR / "run_case17_c"), str(REPO_ROOT / "results" / "case17_c.csv"), "0.002", str(c_runs)],
         text=True,
     )
     return out.strip()
@@ -87,13 +87,51 @@ def run_jax_benchmark(batch_size: int = 1024, n_steps: int = 200) -> dict[str, f
     }
 
 
+def _append_markdown_summary(path: Path, c_out: str, jres: dict[str, float] | None, jerr: str | None) -> None:
+    m_flight = re.search(r"Benchmark \((\d+) runs, no I/O\):\s*([0-9.]+)\s*ms / 200s flight \(([0-9.]+)x realtime\)", c_out)
+    m_rhs = re.search(r"Single RHS latency:\s*([0-9.]+)\s*ns/call", c_out)
+    lines = [
+        "## Performance Benchmarks (HIL & ML/RL)",
+        "",
+        "| Workload | Latency / Runtime | Throughput / RTF |",
+        "|---|---:|---:|",
+    ]
+    if m_rhs:
+        ns = float(m_rhs.group(1))
+        lines.append(f"| Pure C99 single RHS (`-O3`, 14-state) | {ns:.1f} ns / call | {1e9 / ns / 1e6:.2f}M calls/s |")
+    if m_flight:
+        runs, ms, rtf = m_flight.group(1), float(m_flight.group(2)), float(m_flight.group(3))
+        lines.append(f"| Pure C99 200 s Case 17 (`dt=2 ms`, {runs} runs) | {ms:.2f} ms / flight | **{rtf:.0f}× realtime** |")
+    if jres is not None:
+        lines.append(
+            f"| JAX CPU `vmap+jit` (`batch={int(jres['batch_size'])}`, `steps={int(jres['n_steps'])}`) "
+            f"| {jres['wall_s']*1000:.2f} ms | **{jres['env_steps_per_s']:.3e} env-steps/s ({jres['agg_rtf']:.1f}× RT)** |"
+        )
+    elif jerr:
+        lines.append(f"| JAX CPU `vmap+jit` | error | `{jerr}` |")
+    lines.append("")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fp:
+        fp.write("\n".join(lines) + "\n")
+
+
 def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Benchmark C99 HIL and JAX batched rollout performance.")
+    parser.add_argument("--c-runs", type=int, default=200, help="Number of C99 200 s flights to average.")
+    parser.add_argument("--jax-batch", type=int, default=1024, help="JAX batch size for vmap+jit rollout.")
+    parser.add_argument("--markdown-summary", default="", help="Append Markdown benchmark summary to this file.")
+    args = parser.parse_args()
+
     print("=== Pure C99 Benchmark (HIL / Monte Carlo) ===")
-    c_out = run_c_benchmark()
+    c_out = run_c_benchmark(c_runs=args.c_runs)
     print(c_out)
     print("\n=== JAX vmap + jit Benchmark (CPU, ML/RL Rollout) ===")
+    jres: dict[str, float] | None = None
+    jerr: str | None = None
     try:
-        jres = run_jax_benchmark()
+        jres = run_jax_benchmark(batch_size=args.jax_batch)
         print(
             f"  batch={int(jres['batch_size'])}, steps={int(jres['n_steps'])}, "
             f"wall={jres['wall_s']*1000:.2f} ms, "
@@ -101,7 +139,11 @@ def main() -> None:
             f"({jres['agg_rtf']:.1f}x realtime, finite={bool(jres['finite'])})"
         )
     except Exception as e:
-        print(f"  JAX benchmark error: {e}")
+        jerr = str(e)
+        print(f"  JAX benchmark error: {jerr}")
+
+    if args.markdown_summary:
+        _append_markdown_summary(Path(args.markdown_summary), c_out, jres, jerr)
 
 
 if __name__ == "__main__":

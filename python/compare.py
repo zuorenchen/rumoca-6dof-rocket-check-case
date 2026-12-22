@@ -243,7 +243,60 @@ def make_plots(passive_res: list[dict[str, Any]], c17: dict[str, Any]) -> None:
     plt.close(fig)
 
 
+def _append_markdown_summary(path: Path, passive_res: list[dict[str, Any]], c17: dict[str, Any]) -> None:
+    lines = [
+        "## NESC 6-DoF Validation Summary",
+        "",
+        "### Passive Stepping-Stone Cases (`t = 30 s`, final 3D diff vs SIM 04)",
+        "| Case | vs SIM 04 [ft] | Best Ensemble [ft] |",
+        "|---|---:|---:|",
+    ]
+    for entry in passive_res:
+        sim04_err = next((s["final_pos_err_ft"] for s in entry["sims"] if s["sim"].endswith("sim_04")), math.nan)
+        best_err = min(s["final_pos_err_ft"] for s in entry["sims"])
+        lines.append(f"| `{entry['case']}` | {sim04_err:.3f} | {best_err:.3f} |")
+
+    lines.extend([
+        "",
+        "### Check-case 17 (`t = 200 s`, 3D ECI position diff vs SIM 04)",
+        "| Run | S1 Burn [ft] | Coast [ft] | S2 Burn [ft] | Orbit [ft] | Final (`200 s`) [ft] |",
+        "|---|---:|---:|---:|---:|---:|",
+    ])
+    p = c17["phases"]
+    keys = [
+        "S1_burn [0, 37.38s]",
+        "Coast [37.38, 134.17s]",
+        "S2_burn [134.17, 195.36s]",
+        "Orbit [195.36, 200s]",
+    ]
+    lines.append(
+        "| **Rumoca (Py DOP853)** | "
+        + " | ".join(f"{p[k]['py_max_ft']:.3f}" for k in keys)
+        + f" | **{c17['dr_py_04'][-1]:.4f}** |"
+    )
+    lines.append(
+        "| **Rumoca (C99 RK4, `dt=2 ms`)** | "
+        + " | ".join(f"{p[k]['c_max_ft']:.3f}" for k in keys)
+        + f" | **{c17['dr_c_04'][-1]:.4f}** |"
+    )
+    lines.append(
+        "| NESC SIM 05 (1 kHz ref) | "
+        + " | ".join(f"{p[k]['05_max_ft']:.3f}" for k in keys)
+        + f" | {c17['dr_05_04'][-1]:.4f} |"
+    )
+    lines.append("")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fp:
+        fp.write("\n".join(lines) + "\n")
+
+
 def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Compare Rumoca trajectories against NESC reference CSVs.")
+    parser.add_argument("--markdown-summary", default="", help="Append Markdown validation summary to this file.")
+    args = parser.parse_args()
+
     passive_res = [compare_passive_case(c) for c in ["Atmos_01", "Atmos_02", "Atmos_06", "Atmos_09"]]
     c17 = compare_case17()
     make_plots(passive_res, c17)
@@ -269,6 +322,9 @@ def main() -> None:
             f"  {col:34s}: Py={d['py_vs_04'][0]:.4e} (end {d['py_vs_04'][1]:.3e}) | "
             f"C={d['c_vs_04'][0]:.4e} | SIM05={d['05_vs_04'][0]:.4e}"
         )
+
+    if args.markdown_summary:
+        _append_markdown_summary(Path(args.markdown_summary), passive_res, c17)
 
 
 if __name__ == "__main__":
