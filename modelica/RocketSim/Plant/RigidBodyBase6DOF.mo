@@ -11,6 +11,10 @@ partial model RigidBodyBase6DOF "Shared 13-state rigid-body 6-DoF EOM, WGS-84 ge
   parameter Real v_start[3] = {0.0, Constants.omega_e * Constants.re, 0.0} "Initial ECI velocity [m/s]";
   parameter Real q_start[4] = {1.0, 0.0, 0.0, 0.0} "Initial body-to-ECI quaternion [w, x, y, z]";
   parameter Real omega_start[3] = {0.0, 0.0, 0.0} "Initial body angular rate wrt ECI [rad/s]";
+  parameter Real wind_n0_mps = 0.0 "Northward wind at MSL [m/s] (wind = direction air moves toward)";
+  parameter Real wind_e0_mps = 0.0 "Eastward wind at MSL [m/s]";
+  parameter Real wind_n_slope = 0.0 "Northward wind gradient with altitude [1/s]";
+  parameter Real wind_e_slope = 0.0 "Eastward wind gradient with altitude [1/s]";
   parameter Real qnorm_gain = 1.0 "Baumgarte quaternion norm stabilization gain [1/s]";
 
   // Minimal 13 shared continuous states (slots 0..12)
@@ -43,6 +47,8 @@ protected
   Real C_ib[3, 3];
   Real C_nb[3, 3];
   Real v_rel_eci[3];
+  Real wind_ned[3];
+  Real wind_eci[3];
   Real v_rel_b[3];
   Real g_eci[3];
   Real F_tot_eci[3];
@@ -67,8 +73,10 @@ equation
   C_nb = transpose(C_in) * C_ib;
   euler_rpy_deg = Quat.dcmToEuler321Deg(C_nb);
 
-  v_rel_eci = Geodesy.airRelativeVelocityECI(r_eci, v_eci);
-  v_ned = transpose(C_in) * v_rel_eci;
+  wind_ned = {wind_n0_mps + wind_n_slope * alt_m, wind_e0_mps + wind_e_slope * alt_m, 0.0};
+  wind_eci = C_in * wind_ned;
+  v_ned = transpose(C_in) * Geodesy.airRelativeVelocityECI(r_eci, v_eci);
+  v_rel_eci = Geodesy.airRelativeVelocityECI(r_eci, v_eci) - wind_eci;
   v_rel_b = transpose(C_ib) * v_rel_eci;
 
   // Environment: J2 gravitation & US76 atmosphere

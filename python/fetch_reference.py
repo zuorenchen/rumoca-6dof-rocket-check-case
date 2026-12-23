@@ -24,6 +24,9 @@ ARCHIVES = [
     ("Datasets/Atmos_02_TumblingBrickNoDamping.zip", "Atmos_02_TumblingBrickNoDamping.zip", "data/Atmos_02", "*.csv"),
     ("Datasets/Atmos_06_DroppedSphereEllipsoidalNoWind.zip", "Atmos_06_DroppedSphereEllipsoidalNoWind.zip", "data/Atmos_06", "*.csv"),
     ("Datasets/Atmos_09_EastwardCannonball.zip", "Atmos_09_EastwardCannonball.zip", "data/Atmos_09", "*.csv"),
+    ("Datasets/Atmos_07_DroppedSphereSteadyWind.zip", "Atmos_07_DroppedSphereSteadyWind.zip", "data/Atmos_07", "*.csv"),
+    ("Datasets/Atmos_08_DroppedSphere2DWindShear.zip", "Atmos_08_DroppedSphere2DWindShear.zip", "data/Atmos_08", "*.csv"),
+    ("Datasets/Atmos_10_NorthwardCannonball.zip", "Atmos_10_NorthwardCannonball.zip", "data/Atmos_10", "*.csv"),
     ("Datasets/Atmos_17_TwoStageRocketToOrbit.zip", "Atmos_17_TwoStageRocketToOrbit.zip", "data/Atmos_17", "*.csv"),
 ]
 

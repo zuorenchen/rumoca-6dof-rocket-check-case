@@ -101,6 +101,9 @@ def _write_csv(path: Path, t_arr: np.ndarray, x_arr: np.ndarray, p_list: list[np
             w.writerow(row)
 
 
+PASSIVE_CASES = ["Atmos_01", "Atmos_02", "Atmos_06", "Atmos_07", "Atmos_08", "Atmos_09", "Atmos_10"]
+
+
 def run_passive_case(case_id: str) -> Path:
     if case_id == "Atmos_01":
         plant = _load_plant("sphere", "RocketSim_Plant_PassiveSphere6DOF")
@@ -121,6 +124,18 @@ def run_passive_case(case_id: str) -> Path:
         plant = _load_plant("sphere", "RocketSim_Plant_PassiveSphere6DOF")
         r0, v0, q0, w0 = build_eci_ic(0.0, 0.0, 0.0, (0.0, 1000.0, -1000.0), (0.0, 0.0, 90.0), (0.0, 0.0, 0.0))
         params = dict(CD=0.1, r_start=r0, v_start=v0, q_start=q0, omega_start=w0)
+        t_end, dt_out = 30.0, 0.01
+    elif case_id in ("Atmos_07", "Atmos_08", "Atmos_10"):
+        plant = _load_plant("sphere", "RocketSim_Plant_PassiveSphere6DOF")
+        v_ned0 = (1000.0, 0.0, -1000.0) if case_id == "Atmos_10" else (0.0, 0.0, 0.0)
+        r0, v0, q0, w0 = build_eci_ic(0.0, 0.0, 0.0 if case_id == "Atmos_10" else 30000.0, v_ned0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+        params = dict(CD=0.1, r_start=r0, v_start=v0, q_start=q0, omega_start=w0)
+        ft = 0.3048
+        if case_id == "Atmos_07":
+            params["wind_e0_mps"] = 20.0 * ft
+        elif case_id == "Atmos_08":
+            params["wind_e0_mps"] = -20.0 * ft
+            params["wind_e_slope"] = 0.003
         t_end, dt_out = 30.0, 0.01
     else:
         raise ValueError(f"Unknown passive case {case_id}")
@@ -272,7 +287,7 @@ def run_case17(k_jet: float = 0.5, out_name: str = "case17_rumoca.csv", dt_out: 
 
 def main() -> None:
     timings: dict[str, Any] = {}
-    for cid in ["Atmos_01", "Atmos_02", "Atmos_06", "Atmos_09"]:
+    for cid in PASSIVE_CASES:
         res = run_passive_case(cid)
         timings[cid] = {
             "sim_duration_s": res["sim_duration_s"],

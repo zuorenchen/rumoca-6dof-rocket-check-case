@@ -18,7 +18,10 @@ from compare import compare_case17, compare_passive_case
     ("Atmos_01", 1.0),
     ("Atmos_02", 1.0),
     ("Atmos_06", 2.0),
+    ("Atmos_07", 1.0),
+    ("Atmos_08", 1.0),
     ("Atmos_09", 5.0),
+    ("Atmos_10", 5.0),
 ])
 def test_passive_cases_match_nesc_ensemble(case_id: str, max_allowed_ft: float) -> None:
     res = compare_passive_case(case_id)

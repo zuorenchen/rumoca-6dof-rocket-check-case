@@ -320,7 +320,7 @@ def main() -> None:
     parser.add_argument("--markdown-summary", default="", help="Append Markdown validation summary to this file.")
     args = parser.parse_args()
 
-    passive_res = [compare_passive_case(c) for c in ["Atmos_01", "Atmos_02", "Atmos_06", "Atmos_09"]]
+    passive_res = [compare_passive_case(c) for c in ["Atmos_01", "Atmos_02", "Atmos_06", "Atmos_07", "Atmos_08", "Atmos_09", "Atmos_10"]]
     c17 = compare_case17()
     timings = _load_timings()
     make_plots(passive_res, c17)
