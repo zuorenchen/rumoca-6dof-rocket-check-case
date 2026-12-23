@@ -26,9 +26,11 @@ modelica/RocketSim/
     MassProperties.mo             Linear stage-wise mass, inertia, J̇, and CM shift (twostage_inertia.dml)
     Aero.mo                       1-D clamped lookup tables (twostage_aero.dml) + smooth surrogate mode
   Plant/
-    RocketPlant6DOF.mo            14-state pure-continuous variable-mass 6-DoF plant (no internal events)
-    PassiveSphere6DOF.mo          13-state passive sphere plant (Cases 1, 6, 9)
-    PassiveBrick6DOF.mo           13-state passive asymmetric brick plant (Case 2)
+    RigidBodyBase6DOF.mo          Shared partial 13-state rigid-body 6-DoF EOM & environment base
+    PassiveBodyBase6DOF.mo        Shared partial constant-mass isotropic-drag base
+    RocketPlant6DOF.mo            14-state variable-mass rocket plant extending RigidBodyBase6DOF
+    PassiveSphere6DOF.mo          13-state passive sphere extending PassiveBodyBase6DOF (Cases 1, 6, 9)
+    PassiveBrick6DOF.mo           13-state passive asymmetric brick extending PassiveBodyBase6DOF (Case 2)
 controller/
   staging_controller.{h,c}        External zero-delay staging state machine + CM handoff + wrench hook
 sim/

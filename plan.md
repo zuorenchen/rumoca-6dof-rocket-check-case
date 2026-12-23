@@ -6,10 +6,9 @@ Current baseline (`main`): `RocketPlant6DOF` (14 states), `PassiveSphere6DOF` (1
 
 ## High Priority
 
-### 1. Refactor `RocketSim.Plant` with Shared Base Model (`extends`)
-- Extract common parameters (`r_start`, `v_start`, `q_start`, `omega_start`, `qnorm_gain`), 13-state rigid-body EOMs (`r_eci`, `v_eci`, `q_ib`, `omega_b`), geodesy/atmosphere/gravity calls, and standard telemetry outputs (`r_ecef`, `v_ned`, `lat_deg`, `lon_deg`, `alt_m`, `local_grav_m_s2`, `euler_rpy_deg`, `T_K`, `P_Pa`, `rho_kg_m3`, `a_sound_m_s`, `tas_m_s`, `mach`, `qbar_Pa`) into a shared `partial model` (e.g., `RocketSim.Plant.RigidBodyBase6DOF`).
-- Refactor `PassiveSphere6DOF`, `PassiveBrick6DOF`, and `RocketPlant6DOF` (plus future orbital vehicles) to `extends` the shared base model, keeping only vehicle-specific mass/inertia/aero/thrust equations in each leaf plant.
-- Verify Rumoca 0.11.1 `extends` flattening preserves exact state counts (`13` / `14`), `0` algebraic loops, and all 4 codegen targets (`c-ode`, `casadi-ode`, `jax-ode`, `rust-fixed-ode`), with zero regression on existing NESC tests.
+### 1. [x] Refactor `RocketSim.Plant` with Shared Base Model (`extends`) — Completed
+- Extracted common parameters, 13-state rigid-body EOMs, WGS-84/J2/US76 environment calls, and shared telemetry outputs into `RocketSim.Plant.RigidBodyBase6DOF` (plus `PassiveBodyBase6DOF` for passive drag bodies).
+- Refactored `PassiveSphere6DOF`, `PassiveBrick6DOF`, and `RocketPlant6DOF` to `extends` the shared base models with exact preserved state counts (`13` / `14`), `0` algebraic loops, all 4 targets compiling, and zero NESC regression.
 
 ### 2. Add Missing Environmental Models
 - **Wind models (`RocketSim.Environment.Wind`):**
