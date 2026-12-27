@@ -9,7 +9,7 @@ Minimal-state 6-DoF rocket & spacecraft simulator written in Modelica for [Rumoc
 - **Orbital (`Orbit 02–11`, all 26 cases over 8 hr):** **0.000–0.090 m** ECI on drag-free/pulse cases, **1.47 m** on `105,600 km` escape (`06D`), **0.80–1.13%** median MET density (`05A–C`), and **12.3–38.3 m** on MET drag cases (`06B, 07C/D, 11`), running in **54–159 ms** per 8 h orbit (**181k–529k× realtime**).
 - **Realtime HIL (C99):** `767.0 ns` per RHS call, `319.4 ms` per 200 s flight (**626× realtime** at `dt = 2 ms`).
 - **ML/RL throughput (JAX CPU `vmap + jit`):** **1.370 × 10⁵ env-steps/s** (**1,370.2× realtime** at `batch = 1024`).
-- **Differentiable / EKF / NMPC ready:** Explicit 13/14-state ODEs with zero algebraic loops, verified on `c-ode`, `casadi-ode`, `jax-ode`, and `rust-fixed-ode` (**48/48** pytest passing).
+- **AD Jacobians / Differentiable (EKF / NMPC / RL ready):** Exact **CasADi symbolic** (`∂f/∂x`, `∂f/∂u`) and **JAX forward-mode** (`jax.jit(jax.jacfwd(...))`) automatic-differentiation Jacobians verified finite on both `RocketPlant6DOF` (`14×14`, `14×9`) and `OrbitalSpacecraft6DOF` (`13×13`, `13×6`), with zero algebraic loops across `c-ode`, `casadi-ode`, `jax-ode`, and `rust-fixed-ode` (**48/48** pytest passing).
 
 ---
 
@@ -53,6 +53,7 @@ python/
   compare.py                      Computes residuals vs NESC datasets and generates validation plots
   benchmark.py                    C99 HIL latency/RTF and JAX vmap+jit throughput benchmarks
 docs/chapter1_study.md            NESC assumptions, jet-damping proof, discrepancy fixes, MultiBody trade-off
+docs/nesc_errata.md               Complete 16-item catalog of NESC doc mistakes, mismatches, and archive defects
 results/validation_report.md      Full 37-case quantitative validation, errata, and benchmark tables
 results/plots/                    Generated atmospheric and orbital validation figures
 tests/                            Unit, codegen/AD, and end-to-end 37-case NESC pytest suite (48 tests)
@@ -74,6 +75,33 @@ See [docs/chapter1_study.md](docs/chapter1_study.md) for why explicit quaternion
 
 ---
 
+## Automatic Differentiation (AD) & Jacobians
+
+Both controlled plants export explicit, loop-free RHS functions `rhs(t, x, u, p)` supporting exact **CasADi symbolic** and **JAX forward-mode** AD Jacobians (`∂f/∂x`, `∂f/∂u`) for EKF/UKF estimation, trajectory optimization, and NMPC:
+
+| Plant | Generated Modules | State Jacobian `Jx` | Input Jacobian `Ju` | Verified Conditions |
+|---|---|---:|---:|---|
+| `RocketPlant6DOF` | `build/casadi/RocketPlant6DOF_casadi.py`<br>`build/jax/RocketPlant6DOF_jax.py` | `14×14` | `14×9` | Both exact lookup tables (`use_smooth_aero = 0.0`) and C∞ smooth aero surrogate (`use_smooth_aero = 1.0`); nonzero wrench sensitivities (`F_ctrl_b`, `M_ctrl_b`); `jax.jit(jax.vmap(...))` in `float64` |
+| `OrbitalSpacecraft6DOF` | `build/casadi/OrbitalSpacecraft6DOF_casadi.py`<br>`build/jax/OrbitalSpacecraft6DOF_jax.py` | `13×13` | `13×6` | All perturbations active simultaneously (GEM-T1 8×8 harmonics, Sun/Moon 3rd-body, MET thermosphere with smooth AD guards, gravity-gradient torque); `jax.jit(jax.vmap(...))` in `float64` |
+
+```python
+import casadi as ca
+import jax, jax.numpy as jnp
+
+# CasADi symbolic Jacobians (after `make all`)
+t_s, x_s, u_s, p_s = ca.MX.sym("t"), ca.MX.sym("x", 14), ca.MX.sym("u", 9), ca.MX.sym("p", len(ca_mod.DEFAULT_P))
+xdot = ca_mod.rhs(t_s, x_s, u_s, p_s)
+Jx_fn = ca.Function("Jx", [t_s, x_s, u_s, p_s], [ca.jacobian(xdot, x_s)])
+Ju_fn = ca.Function("Ju", [t_s, x_s, u_s, p_s], [ca.jacobian(xdot, u_s)])
+
+# JAX forward-mode AD Jacobian (float64)
+Jx_jax = jax.jit(jax.jacfwd(lambda x: jx_mod.rhs(t_val, x, u_val, p_val)))(x_val)
+```
+
+All CasADi symbolic and JAX `jit`/`vmap`/`jacfwd` checks are enforced in [tests/test_codegen_and_ad.py](tests/test_codegen_and_ad.py).
+
+---
+
 ## Quick Start
 
 ```bash
@@ -88,7 +116,7 @@ make pipeline
 Individual `Makefile` targets are also available: `make fetch`, `make all`, `make sim`, `make validate`, `make test`, `make benchmark`, `make secret-check`, and `make clean`.
 
 ### Automated CI Pipelines (GitHub Actions)
-- **[`.github/workflows/ci.yml`](.github/workflows/ci.yml):** Runs on pushes and PRs to `main` (and manual dispatch). Executes secret/path hygiene scanning, caches NASA NESC 2015 reference data (`nesc-2015-ref-v2`), compiles Modelica plants to C99/CasADi/JAX, runs C99 and Python check-cases, posts validation & benchmark tables to the job summary, enforces `pytest` gates (JUnit XML), and uploads plots and generated code as artifacts (`retention-days: 14`).
+- **[`.github/workflows/ci.yml`](.github/workflows/ci.yml):** Runs on pushes and PRs to `main` (and manual dispatch). Executes **Gitleaks** (`gitleaks/gitleaks-action@v3`) secret scanning and internal path hygiene, caches NASA NESC 2015 reference data (`nesc-2015-ref-v2`), compiles Modelica plants to C99/CasADi/JAX, runs C99 and Python check-cases, posts validation & benchmark tables to the job summary, enforces `pytest` gates (JUnit XML), and uploads plots and generated code as artifacts (`retention-days: 14`).
 - **[`.github/workflows/rumoca-compat.yml`](.github/workflows/rumoca-compat.yml):** Runs weekly (Mondays 06:00 UTC) and on manual dispatch against the latest PyPI `rumoca` release to catch upstream compiler regressions early.
 
 ---
@@ -105,4 +133,4 @@ Individual `Makefile` targets are also available: `make fetch`, `make all`, `mak
 | `Orbit 06D` (escape pulse to `105,600 km`) | NESC SIM B | **1.469 m** ECI, **3.631 m** ECEF | `54.4 ms` (`528,988× RT`) |
 | `Orbit 06B, 07C/D, 11` (MET drag & full ISS 6-DoF) | NESC SIM B | **12.3–38.3 m** ECI (`≤ 0.1324°`) | `119–159 ms` (`181k–242k× RT`) |
 
-Full tables for all 37 cases, documented NASA Vol. II errata, and HIL/JAX benchmarks are in [results/validation_report.md](results/validation_report.md).
+Full tables for all 37 cases and HIL/JAX benchmarks are in [results/validation_report.md](results/validation_report.md). The complete 16-item catalog of NASA NESC documentation mistakes, mismatches, and archive defects is in [docs/nesc_errata.md](docs/nesc_errata.md).

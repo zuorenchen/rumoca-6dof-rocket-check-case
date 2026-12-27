@@ -1,0 +1,13 @@
+title = "Gitleaks configuration for rumoca-6dof-rocket-check-case"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ignore downloaded NASA NESC archives and generated build/simulation artifacts"
+paths = [
+  '''^reference/''',
+  '''^build/''',
+  '''^results/.*\.csv$''',
+  '''^results/junit\.xml$''',
+]

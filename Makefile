@@ -32,8 +32,18 @@ benchmark:
 	python3 python/benchmark.py
 
 secret-check:
-	@if git grep --untracked -nIE "((api[_-]?key|secret|token|password|credential)[[:space:]]*[:=]|PRIVATE KEY|ghp_[A-Za-z0-9]|github_pat_|AIza[0-9A-Za-z_-]{20}|BEARER[[:space:]]+[A-Za-z0-9._-]{10}|/opt/antigravity|/home/antigravity|jetski)" -- . ':!.github/workflows/**' ':!Makefile'; then \
-		echo "ERROR: potential secret or internal path detected"; \
+	@if command -v gitleaks >/dev/null 2>&1; then \
+		gitleaks git --config .gitleaks.toml --redact --verbose . && \
+		gitleaks dir --config .gitleaks.toml --redact --verbose .; \
+	else \
+		echo "WARNING: gitleaks not found on PATH (install from https://github.com/gitleaks/gitleaks); falling back to regex scan."; \
+		if git grep --untracked -nIE "((api[_-]?key|secret|token|password|credential)[[:space:]]*[:=]|PRIVATE KEY|ghp_[A-Za-z0-9]|github_pat_|AIza[0-9A-Za-z_-]{20}|BEARER[[:space:]]+[A-Za-z0-9._-]{10})" -- . ':!.github/workflows/**' ':!Makefile'; then \
+			echo "ERROR: potential secret detected"; \
+			exit 1; \
+		fi; \
+	fi
+	@if git grep --untracked -nIE "(/opt/antigravity|/home/antigravity|jetski)" -- . ':!.github/workflows/**' ':!Makefile'; then \
+		echo "ERROR: internal sandbox path detected"; \
 		exit 1; \
 	else \
 		echo "Secret and path hygiene check clean."; \

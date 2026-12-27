@@ -18,15 +18,24 @@ jobs:
   hygiene:
     name: Secret & Path Hygiene
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
-      - name: Scan tracked files for secrets or local paths
+        with:
+          fetch-depth: 0
+      - name: Scan repository for secrets with Gitleaks
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check tracked files for internal sandbox paths
         run: |
-          if git grep -nIE "((api[_-]?key|secret|token|password|credential)[[:space:]]*[:=]|PRIVATE KEY|ghp_[A-Za-z0-9]|github_pat_|AIza[0-9A-Za-z_-]{20}|BEARER[[:space:]]+[A-Za-z0-9._-]{10}|/home/antigravity|/opt/antigravity|jetski)" -- . ':!.github/workflows/**' ':!Makefile'; then
-            echo "ERROR: potential secret or internal path found."
+          if git grep -nIE "(/home/antigravity|/opt/antigravity|jetski)" -- . ':!.github/workflows/**' ':!Makefile'; then
+            echo "ERROR: internal sandbox path found."
             exit 1
           fi
-          echo "Hygiene check clean."
+          echo "Internal path hygiene check clean."
 
   validate-and-benchmark:
     name: Build, Validate & Benchmark

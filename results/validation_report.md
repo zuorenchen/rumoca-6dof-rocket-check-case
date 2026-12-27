@@ -119,6 +119,8 @@ Simulated with the single 13-state `OrbitalSpacecraft6DOF` plant using `DOP853` 
 - **Orbit 05B corrupted archive:** `Orbit_05b_sim_A.csv` contains invalid near-zero altitudes and negative densities; skipped automatically in `compare.py`.
 - **Orbit 10A–D attitude & rate (Tables 68–71):** Initial attitude is intrinsic **2-3-1** `Ry(85°) @ Rz(1°)` (yielding 3-2-1 `[11.2814, 84.9012, 11.325] deg`). `10A/10C` start at exact `zero_lvlh` rate; `10B/10D` add `+0.01 deg/s` pitch rate wrt LVLH (Tables 69/71 repeat `-0.065 deg/s`).
 
+See [docs/nesc_errata.md](../docs/nesc_errata.md) for the complete 16-item catalog of all Atmospheric and Orbital NESC mistakes, mismatches, and archive defects.
+
 ---
 
 ## 5. Realtime (HIL) & Batched ML/RL Benchmarks
