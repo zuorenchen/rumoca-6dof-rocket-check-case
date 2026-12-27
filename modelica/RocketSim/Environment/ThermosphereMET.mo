@@ -100,7 +100,7 @@ package ThermosphereMET "Marshall Engineering Thermosphere (Jacchia 1970 / NASA 
     dz := z_km - 125.0;
     span := (2.0 / Constants.pi) * (Tinf - Tx);
     s := (1.9 / 35.0) * (Tx - 183.0) / span;
-    T := Tx + span * atan(s * dz * (1.0 + 4.5e-6 * dz * dz * sqrt(dz)));
+    T := Tx + span * atan(s * dz * (1.0 + 4.5e-6 * dz * dz * sqrt(dz + 1.0e-30)));
   end tempUpper;
 
   function tempProfile "MET temperature profile T(z_km) [K] across 90..2500 km"

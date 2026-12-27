@@ -70,15 +70,21 @@ package GravityHarmonics "GEM-T1 4x4/8x8 spherical harmonic gravitation (Cunning
       nf := n;
       V[n + 1, 1] := ((2.0 * nf - 1.0) * zr * V[n, 1] - (nf - 1.0) * rho * V[n - 1, 1]) / nf;
     end for;
-    // Sectorial and tesseral columns m = 1..5 (indices 2..6)
+    // Sectorial diagonal m = 1..5 (indices 2..6)
     for m in 1:5 loop
       mf := m;
       V[m + 1, m + 1] := (2.0 * mf - 1.0) * (xr * V[m, m] - yr * W[m, m]);
       W[m + 1, m + 1] := (2.0 * mf - 1.0) * (xr * W[m, m] + yr * V[m, m]);
-      if m < 5 then
-        V[m + 2, m + 1] := (2.0 * mf + 1.0) * zr * V[m + 1, m + 1];
-        W[m + 2, m + 1] := (2.0 * mf + 1.0) * zr * W[m + 1, m + 1];
-      end if;
+    end for;
+    // First sub-diagonal n = m + 1 for m = 1..4
+    for m in 1:4 loop
+      mf := m;
+      V[m + 2, m + 1] := (2.0 * mf + 1.0) * zr * V[m + 1, m + 1];
+      W[m + 2, m + 1] := (2.0 * mf + 1.0) * zr * W[m + 1, m + 1];
+    end for;
+    // Remaining tesseral terms n = m + 2..5 for m = 1..3
+    for m in 1:3 loop
+      mf := m;
       for n in (m + 2):5 loop
         nf := n;
         V[n + 1, m + 1] := ((2.0 * nf - 1.0) * zr * V[n, m + 1] - (nf + mf - 1.0) * rho * V[n - 1, m + 1]) / (nf - mf);
@@ -143,10 +149,14 @@ package GravityHarmonics "GEM-T1 4x4/8x8 spherical harmonic gravitation (Cunning
       mf := m;
       V[m + 1, m + 1] := (2.0 * mf - 1.0) * (xr * V[m, m] - yr * W[m, m]);
       W[m + 1, m + 1] := (2.0 * mf - 1.0) * (xr * W[m, m] + yr * V[m, m]);
-      if m < 9 then
-        V[m + 2, m + 1] := (2.0 * mf + 1.0) * zr * V[m + 1, m + 1];
-        W[m + 2, m + 1] := (2.0 * mf + 1.0) * zr * W[m + 1, m + 1];
-      end if;
+    end for;
+    for m in 1:8 loop
+      mf := m;
+      V[m + 2, m + 1] := (2.0 * mf + 1.0) * zr * V[m + 1, m + 1];
+      W[m + 2, m + 1] := (2.0 * mf + 1.0) * zr * W[m + 1, m + 1];
+    end for;
+    for m in 1:7 loop
+      mf := m;
       for n in (m + 2):9 loop
         nf := n;
         V[n + 1, m + 1] := ((2.0 * nf - 1.0) * zr * V[n, m + 1] - (nf + mf - 1.0) * rho * V[n - 1, m + 1]) / (nf - mf);

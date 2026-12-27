@@ -16,6 +16,7 @@ PLANTS = [
     ("RocketSim/Plant/RocketPlant6DOF.mo", "RocketSim.Plant.RocketPlant6DOF", "rocket"),
     ("RocketSim/Plant/PassiveSphere6DOF.mo", "RocketSim.Plant.PassiveSphere6DOF", "sphere"),
     ("RocketSim/Plant/PassiveBrick6DOF.mo", "RocketSim.Plant.PassiveBrick6DOF", "brick"),
+    ("RocketSim/Plant/OrbitalSpacecraft6DOF.mo", "RocketSim.Plant.OrbitalSpacecraft6DOF", "orbital"),
 ]
 
 

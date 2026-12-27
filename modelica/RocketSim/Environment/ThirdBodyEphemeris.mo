@@ -14,6 +14,10 @@ package ThirdBodyEphemeris "Analytic solar (Almanac/Meeus) and lunar (ELP-2000 t
     0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0,
     0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0
   };
+  constant Real ml_me[16] = {
+    0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0,
+    0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0
+  };
   constant Real ml_mp[16] = {
     1.0, -1.0, 0.0, 2.0, 0.0, 0.0, -1.0, -2.0,
     1.0, -1.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0
@@ -124,7 +128,7 @@ package ThirdBodyEphemeris "Analytic solar (Almanac/Meeus) and lunar (ELP-2000 t
     sum_r := 0.0;
     for i in 1:16 loop
       arg := ml_d[i] * D + ml_m[i] * M + ml_mp[i] * Mp + ml_f[i] * F;
-      e_fac := if abs(ml_m[i]) > 0.5 then E else 1.0;
+      e_fac := 1.0 + ml_me[i] * (E - 1.0);
       sum_l := sum_l + ml_sl[i] * e_fac * sin(arg);
       sum_r := sum_r + ml_sr[i] * e_fac * cos(arg);
     end for;

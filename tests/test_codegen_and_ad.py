@@ -36,6 +36,7 @@ def _load_mod(path: Path, name: str):
         ("RocketSim/Plant/RocketPlant6DOF.mo", "RocketSim.Plant.RocketPlant6DOF", 14),
         ("RocketSim/Plant/PassiveSphere6DOF.mo", "RocketSim.Plant.PassiveSphere6DOF", 13),
         ("RocketSim/Plant/PassiveBrick6DOF.mo", "RocketSim.Plant.PassiveBrick6DOF", 13),
+        ("RocketSim/Plant/OrbitalSpacecraft6DOF.mo", "RocketSim.Plant.OrbitalSpacecraft6DOF", 13),
     ],
 )
 def test_minimal_states_and_all_targets_compile(rel_mo: str, qname: str, expected_n_states: int) -> None:
@@ -47,7 +48,12 @@ def test_minimal_states_and_all_targets_compile(rel_mo: str, qname: str, expecte
         rendered = model.render(tgt)
         assert len(rendered) > 1000
     # Verify exact scalar state count via generated C header
-    short = {"RocketPlant6DOF": "rocket", "PassiveSphere6DOF": "sphere", "PassiveBrick6DOF": "brick"}[qname.split(".")[-1]]
+    short = {
+        "RocketPlant6DOF": "rocket",
+        "PassiveSphere6DOF": "sphere",
+        "PassiveBrick6DOF": "brick",
+        "OrbitalSpacecraft6DOF": "orbital",
+    }[qname.split(".")[-1]]
     hdr = (BUILD_DIR / f"c_{short}" / f"{qname.replace('.', '_')}_ode.h").read_text()
     assert f"DERIVATIVE_LEN = {expected_n_states}" in hdr
 
@@ -104,3 +110,49 @@ def test_jax_jit_vmap_and_jacfwd() -> None:
 
     jac = jax.jit(jax.jacfwd(lambda x: rhs(10.0, x, u_val, p_val)))(x_val)
     assert jac.shape == (14, 14) and bool(jnp.all(jnp.isfinite(jac)))
+
+
+def test_orbital_casadi_and_jax_ad() -> None:
+    ca_mod = _load_mod(BUILD_DIR / "casadi" / "OrbitalSpacecraft6DOF_casadi.py", "orbital_ca")
+    jx_mod = _load_mod(BUILD_DIR / "jax" / "OrbitalSpacecraft6DOF_jax.py", "orbital_jax")
+    assert int(ca_mod.rhs.size1_in(2)) == 6
+    assert jx_mod.N_U == 6
+
+    p_names = list(ca_mod.PARAM_NAMES)
+    p_val = np.array(ca_mod.DEFAULT_P, dtype=float)
+    overrides = {
+        "CD": 2.0,
+        "grav_order": 8.0,
+        "use_third_body": 1.0,
+        "use_grav_gradient": 1.0,
+        "atmos_mode": 2.0,
+    }
+    for k, v in overrides.items():
+        p_val[p_names.index(k)] = v
+
+    r0 = np.array([-4315967.74, 960356.20, 5167269.53])
+    v0 = np.array([129.091037, -7491.513855, 1452.515654])
+    q0 = np.array([1.0, 0.0, 0.0, 0.0])
+    w0 = np.array([0.0, -0.001122, 0.0])
+    x_val = np.concatenate([r0, v0, q0, w0])
+    u_val = np.zeros(6)
+
+    t_sym = ca.MX.sym("t")
+    x_sym = ca.MX.sym("x", 13)
+    u_sym = ca.MX.sym("u", 6)
+    p_sym = ca.MX.sym("p", len(p_val))
+    xdot = ca_mod.rhs(t_sym, x_sym, u_sym, p_sym)
+    Jx = np.array(ca.Function("Jx_orb", [t_sym, x_sym, u_sym, p_sym], [ca.jacobian(xdot, x_sym)])(60.0, x_val, u_val, p_val))
+    Ju = np.array(ca.Function("Ju_orb", [t_sym, x_sym, u_sym, p_sym], [ca.jacobian(xdot, u_sym)])(60.0, x_val, u_val, p_val))
+    assert Jx.shape == (13, 13) and np.all(np.isfinite(Jx))
+    assert Ju.shape == (13, 6) and np.all(np.isfinite(Ju))
+    assert np.linalg.norm(Ju[:, :3]) > 0.0
+    assert np.linalg.norm(Ju[:, 3:]) > 0.0
+
+    xj = jnp.array(x_val, dtype=jnp.float64)
+    uj = jnp.array(u_val, dtype=jnp.float64)
+    pj = jnp.array(p_val, dtype=jnp.float64)
+    out = jax.jit(jax.vmap(lambda x: jx_mod.rhs(60.0, x, uj, pj)))(jnp.tile(xj, (4, 1)))
+    assert out.shape == (4, 13) and bool(jnp.all(jnp.isfinite(out)))
+    jac = jax.jit(jax.jacfwd(lambda x: jx_mod.rhs(60.0, x, uj, pj)))(xj)
+    assert jac.shape == (13, 13) and bool(jnp.all(jnp.isfinite(jac)))

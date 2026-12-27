@@ -122,11 +122,11 @@ package EarthOrientation "IAU-76 Precession, top-18 IAU-80 Nutation, IAU-82 GMST
     Real eps_bar;
     Real arg;
   algorithm
-    l := (134.96298139 + (1717915.9228 + (31.310 + 0.064 * T_tt) * T_tt) * T_tt / 3600.0) * Constants.deg2rad;
-    lp := (357.52772333 + (129596.5812 + (-0.577 - 0.012 * T_tt) * T_tt) * T_tt / 3600.0) * Constants.deg2rad;
-    F := (93.27191028 + (1739527.2631 + (-13.257 + 0.011 * T_tt) * T_tt) * T_tt / 3600.0) * Constants.deg2rad;
-    D := (297.85036306 + (1602961.6013 + (-6.891 + 0.019 * T_tt) * T_tt) * T_tt / 3600.0) * Constants.deg2rad;
-    Om := (125.04452222 + (-6962.8905 + (7.455 + 0.008 * T_tt) * T_tt) * T_tt / 3600.0) * Constants.deg2rad;
+    l := (485866.733 + (1717915922.633 + (31.310 + 0.064 * T_tt) * T_tt) * T_tt) * arcsec2rad;
+    lp := (1287099.804 + (129596581.224 + (-0.577 - 0.012 * T_tt) * T_tt) * T_tt) * arcsec2rad;
+    F := (335778.877 + (1739527263.137 + (-13.257 + 0.011 * T_tt) * T_tt) * T_tt) * arcsec2rad;
+    D := (1072261.307 + (1602961601.328 + (-6.891 + 0.019 * T_tt) * T_tt) * T_tt) * arcsec2rad;
+    Om := (450160.280 + (-6962890.539 + (7.455 + 0.008 * T_tt) * T_tt) * T_tt) * arcsec2rad;
     dpsi := 0.0;
     deps := 0.0;
     for i in 1:18 loop
