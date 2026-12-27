@@ -17,6 +17,9 @@ from compare import compare_case17, compare_passive_case
 @pytest.mark.parametrize("case_id,max_allowed_ft", [
     ("Atmos_01", 1.0),
     ("Atmos_02", 1.0),
+    ("Atmos_03", 1.0),
+    ("Atmos_04", 1.0),
+    ("Atmos_05", 1.0),
     ("Atmos_06", 2.0),
     ("Atmos_07", 1.0),
     ("Atmos_08", 1.0),
@@ -27,6 +30,14 @@ def test_passive_cases_match_nesc_ensemble(case_id: str, max_allowed_ft: float) 
     res = compare_passive_case(case_id)
     best = min(s["final_pos_err_ft"] for s in res["sims"])
     assert best <= max_allowed_ft, f"{case_id} best final error {best:.3f} ft > {max_allowed_ft} ft"
+    if case_id in ("Atmos_02", "Atmos_03"):
+        sim04 = next(s for s in res["sims"] if s["sim"].endswith("sim_04"))
+        assert sim04["max_rate_err_deg_s"] <= 0.1, (
+            f"{case_id} max rate err {sim04['max_rate_err_deg_s']:.4f} deg/s > 0.1 deg/s"
+        )
+        assert sim04["max_euler_err_deg"] <= 0.5, (
+            f"{case_id} max Euler err {sim04['max_euler_err_deg']:.4f} deg > 0.5 deg"
+        )
 
 
 def test_case17_matches_sim04_within_target_band() -> None:

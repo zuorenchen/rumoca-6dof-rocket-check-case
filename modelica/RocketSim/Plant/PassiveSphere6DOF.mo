@@ -7,4 +7,5 @@ model PassiveSphere6DOF "Minimal 13-state passive sphere 6-DoF plant (NESC Cases
 
 equation
   J_body = {I_sphere, I_sphere, I_sphere};
+  M_aero_b = {0.0, 0.0, 0.0};
 end PassiveSphere6DOF;

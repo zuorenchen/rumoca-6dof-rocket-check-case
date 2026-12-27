@@ -71,21 +71,51 @@ def pos_err_ft(a: dict[str, np.ndarray], b: dict[str, np.ndarray]) -> tuple[np.n
     return t, np.sqrt(dx * dx + dy * dy + dz * dz)
 
 
+def angle_diff_deg(a_deg: np.ndarray, b_deg: np.ndarray) -> np.ndarray:
+    """Trigonometric wrapped angle difference (NASA Vol. II Eq. 37) in degrees."""
+    a = np.radians(a_deg)
+    b = np.radians(b_deg)
+    return np.degrees(np.arctan2(np.sin(a) * np.cos(b) - np.cos(a) * np.sin(b),
+                                 np.cos(a) * np.cos(b) + np.sin(a) * np.sin(b)))
+
+
 def compare_passive_case(case_id: str) -> dict[str, Any]:
     our_csv = RESULTS_DIR / f"{case_id.lower()}_rumoca.csv"
     ours = load_csv(our_csv)
     case_dir = REF_DATA / case_id
     sim_csvs = sorted(case_dir.rglob("*.csv"))
+    eul_cols = ("eulerAngle_deg_Roll", "eulerAngle_deg_Pitch", "eulerAngle_deg_Yaw")
+    rate_cols = (
+        "bodyAngularRateWrtEi_deg_s_Roll",
+        "bodyAngularRateWrtEi_deg_s_Pitch",
+        "bodyAngularRateWrtEi_deg_s_Yaw",
+    )
     metrics = []
     for sp in sim_csvs:
         ref = load_csv(sp)
         t, dr = pos_err_ft(ref, ours)
         alt_err = np.abs(ref["altitudeMsl_ft"][: t.size] - interp_series(t, ours["time"], ours["altitudeMsl_ft"]))
+        max_eul = math.nan
+        if all(c in ref and c in ours for c in eul_cols):
+            e_errs = [
+                np.nanmax(np.abs(angle_diff_deg(ref[c][: t.size], interp_series(t, ours["time"], ours[c]))))
+                for c in eul_cols
+            ]
+            max_eul = float(max(e_errs))
+        max_rate = math.nan
+        if all(c in ref and c in ours for c in rate_cols):
+            r_errs = [
+                np.nanmax(np.abs(ref[c][: t.size] - interp_series(t, ours["time"], ours[c])))
+                for c in rate_cols
+            ]
+            max_rate = float(max(r_errs))
         metrics.append({
             "sim": sp.stem,
             "final_pos_err_ft": float(dr[-1]),
             "max_pos_err_ft": float(np.nanmax(dr)),
             "max_alt_err_ft": float(np.nanmax(alt_err)),
+            "max_euler_err_deg": max_eul,
+            "max_rate_err_deg_s": max_rate,
             "ref": ref,
         })
     return {"case": case_id, "ours": ours, "sims": metrics}
@@ -217,12 +247,14 @@ def make_plots(passive_res: list[dict[str, Any]], c17: dict[str, Any]) -> None:
     fig.savefig(PLOTS_DIR / "case17_residuals_vs_sim04.png", dpi=150)
     plt.close(fig)
 
-    # 3. Passive Cases 2x2 Grid
-    fig, axes = plt.subplots(2, 2, figsize=(12, 8))
+    # 3. Passive Cases 2x3 Grid
+    fig, axes = plt.subplots(2, 3, figsize=(15, 8))
     specs = [
         ("Atmos_01", "altitudeMsl_ft", "Altitude MSL [ft]", "Case 1: Dropped Sphere (Dragless)"),
         ("Atmos_02", "bodyAngularRateWrtEi_deg_s_Pitch", "Pitch Rate wrt ECI [deg/s]", "Case 2: Tumbling Brick (No Damping)"),
-        ("Atmos_06", "altitudeMsl_ft", "Altitude MSL [ft]", "Case 6: Dropped Sphere (CD=0.1, WGS-84)"),
+        ("Atmos_03", "bodyAngularRateWrtEi_deg_s_Pitch", "Pitch Rate wrt ECI [deg/s]", "Case 3: Tumbling Brick (Damped)"),
+        ("Atmos_04", "altitudeMsl_ft", "Altitude MSL [ft]", "Case 4: Sphere Drop (Round, Non-Rot)"),
+        ("Atmos_05", "altitudeMsl_ft", "Altitude MSL [ft]", "Case 5: Sphere Drop (Round, Rot)"),
         ("Atmos_09", "longitude_deg", "Geodetic Longitude [deg]", "Case 9: Eastward Cannonball"),
     ]
     rmap = {r["case"]: r for r in passive_res}
@@ -269,14 +301,19 @@ def _append_markdown_summary(
         "## NESC 6-DoF Validation Summary",
         "",
         "### Passive Stepping-Stone Cases (`t = 30 s`, final 3D diff vs SIM 04)",
-        "| Case | vs SIM 04 [ft] | Best Ensemble [ft] | Py DOP853 Solve [ms] | RTF |",
-        "|---|---:|---:|---:|---:|",
+        "| Case | vs SIM 04 [ft] | Best Ensemble [ft] | Max Euler Err [deg] | Max Rate Err [deg/s] | Py DOP853 Solve [ms] | RTF |",
+        "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for entry in passive_res:
-        sim04_err = next((s["final_pos_err_ft"] for s in entry["sims"] if s["sim"].endswith("sim_04")), math.nan)
+        sim04 = next((s for s in entry["sims"] if s["sim"].endswith("sim_04")), None)
+        sim04_err = sim04["final_pos_err_ft"] if sim04 else math.nan
+        sim04_eul = sim04["max_euler_err_deg"] if sim04 else math.nan
+        sim04_rate = sim04["max_rate_err_deg_s"] if sim04 else math.nan
         best_err = min(s["final_pos_err_ft"] for s in entry["sims"])
         ms_s, rtf_s = _fmt_timing(timings, entry["case"])
-        lines.append(f"| `{entry['case']}` | {sim04_err:.3f} | {best_err:.3f} | {ms_s} | {rtf_s} |")
+        lines.append(
+            f"| `{entry['case']}` | {sim04_err:.3f} | {best_err:.3f} | {sim04_eul:.4f} | {sim04_rate:.4f} | {ms_s} | {rtf_s} |"
+        )
 
     ms17, rtf17 = _fmt_timing(timings, "Atmos_17")
     lines.extend([
@@ -320,7 +357,13 @@ def main() -> None:
     parser.add_argument("--markdown-summary", default="", help="Append Markdown validation summary to this file.")
     args = parser.parse_args()
 
-    passive_res = [compare_passive_case(c) for c in ["Atmos_01", "Atmos_02", "Atmos_06", "Atmos_07", "Atmos_08", "Atmos_09", "Atmos_10"]]
+    passive_res = [
+        compare_passive_case(c)
+        for c in [
+            "Atmos_01", "Atmos_02", "Atmos_03", "Atmos_04", "Atmos_05",
+            "Atmos_06", "Atmos_07", "Atmos_08", "Atmos_09", "Atmos_10",
+        ]
+    ]
     c17 = compare_case17()
     timings = _load_timings()
     make_plots(passive_res, c17)
@@ -329,7 +372,11 @@ def main() -> None:
     for entry in passive_res:
         errs = ", ".join(f"{s['sim']}:{s['final_pos_err_ft']:.3f}" for s in entry["sims"])
         ms_s, rtf_s = _fmt_timing(timings, entry["case"])
-        print(f"  {entry['case']} (solve={ms_s} ms, {rtf_s} RT): {errs}")
+        sim04 = next((s for s in entry["sims"] if s["sim"].endswith("sim_04")), None)
+        rot_s = ""
+        if sim04 and not math.isnan(sim04["max_rate_err_deg_s"]):
+            rot_s = f", eul={sim04['max_euler_err_deg']:.4f} deg, rate={sim04['max_rate_err_deg_s']:.4f} deg/s"
+        print(f"  {entry['case']} (solve={ms_s} ms, {rtf_s} RT{rot_s}): {errs}")
 
     print("\n=== Case 17 3D ECI Position Diff at t = 200 s [ft] ===")
     ms17, rtf17 = _fmt_timing(timings, "Atmos_17")

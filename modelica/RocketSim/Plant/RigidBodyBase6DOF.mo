@@ -15,6 +15,9 @@ partial model RigidBodyBase6DOF "Shared 13-state rigid-body 6-DoF EOM, WGS-84 ge
   parameter Real wind_e0_mps = 0.0 "Eastward wind at MSL [m/s]";
   parameter Real wind_n_slope = 0.0 "Northward wind gradient with altitude [1/s]";
   parameter Real wind_e_slope = 0.0 "Eastward wind gradient with altitude [1/s]";
+  parameter Real earth_omega = Constants.omega_e "Earth sidereal rotation rate [rad/s] (0 for non-rotating)";
+  parameter Real use_spherical_earth = 0.0 "0 = WGS-84 ellipsoid, 1 = spherical Earth (r_sphere)";
+  parameter Real gravity_j2_scale = 1.0 "1 = J2 gravity, 0 = inverse-square 1/r^2";
   parameter Real qnorm_gain = 1.0 "Baumgarte quaternion norm stabilization gain [1/s]";
 
   // Minimal 13 shared continuous states (slots 0..12)
@@ -62,25 +65,25 @@ protected
 
 equation
   // Geodesy & rotating-atmosphere kinematics
-  r_ecef = Geodesy.eciToECEF(r_eci, time);
-  lla = Geodesy.ecefToLLA(r_ecef);
+  r_ecef = Geodesy.eciToECEFRate(r_eci, time, earth_omega);
+  lla = Geodesy.ecefToLLASelect(r_ecef, use_spherical_earth);
   lat_deg = lla[1] * Constants.rad2deg;
   lon_deg = lla[2] * Constants.rad2deg;
   alt_m = lla[3];
 
-  C_in = Geodesy.nedToECIDCM(lla[1], lla[2] + Constants.omega_e * time);
+  C_in = Geodesy.nedToECIDCM(lla[1], lla[2] + earth_omega * time);
   C_ib = Quat.toDCM(q_ib);
   C_nb = transpose(C_in) * C_ib;
   euler_rpy_deg = Quat.dcmToEuler321Deg(C_nb);
 
   wind_ned = {wind_n0_mps + wind_n_slope * alt_m, wind_e0_mps + wind_e_slope * alt_m, 0.0};
   wind_eci = C_in * wind_ned;
-  v_ned = transpose(C_in) * Geodesy.airRelativeVelocityECI(r_eci, v_eci);
-  v_rel_eci = Geodesy.airRelativeVelocityECI(r_eci, v_eci) - wind_eci;
+  v_ned = transpose(C_in) * Geodesy.airRelativeVelocityECIRate(r_eci, v_eci, earth_omega);
+  v_rel_eci = Geodesy.airRelativeVelocityECIRate(r_eci, v_eci, earth_omega) - wind_eci;
   v_rel_b = transpose(C_ib) * v_rel_eci;
 
-  // Environment: J2 gravitation & US76 atmosphere
-  g_eci = GravityJ2.accelECI(r_eci);
+  // Environment: J2 / inverse-square gravitation & US76 atmosphere
+  g_eci = GravityJ2.accelECIModal(r_eci, Constants.mu, gravity_j2_scale);
   local_grav_m_s2 = sqrt(g_eci[1] * g_eci[1] + g_eci[2] * g_eci[2] + g_eci[3] * g_eci[3]);
   T_K = Atmos.temperature(alt_m);
   P_Pa = Atmos.pressure(alt_m);

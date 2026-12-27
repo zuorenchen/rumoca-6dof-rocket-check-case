@@ -46,6 +46,8 @@ def _write_csv(path: Path, t_arr: np.ndarray, x_arr: np.ndarray, p_list: list[np
     }
     if is_rocket:
         y_slots["M_aero_cm_b"] = plant.y_slot("M_aero_cm_b")
+    else:
+        y_slots["M_aero_b"] = plant.y_slot("M_aero_b")
 
     headers = [
         "time",
@@ -76,7 +78,7 @@ def _write_csv(path: Path, t_arr: np.ndarray, x_arr: np.ndarray, p_list: list[np
             if is_rocket:
                 ma = y[y_slots["M_aero_cm_b"] : y_slots["M_aero_cm_b"] + 3] * NM2FTLBF
             else:
-                ma = np.zeros(3)
+                ma = y[y_slots["M_aero_b"] : y_slots["M_aero_b"] + 3] * NM2FTLBF
             row = [
                 f"{ti:.6f}",
                 xi[0] / FT2M, xi[1] / FT2M, xi[2] / FT2M,
@@ -101,10 +103,13 @@ def _write_csv(path: Path, t_arr: np.ndarray, x_arr: np.ndarray, p_list: list[np
             w.writerow(row)
 
 
-PASSIVE_CASES = ["Atmos_01", "Atmos_02", "Atmos_06", "Atmos_07", "Atmos_08", "Atmos_09", "Atmos_10"]
+PASSIVE_CASES = [
+    "Atmos_01", "Atmos_02", "Atmos_03", "Atmos_04", "Atmos_05",
+    "Atmos_06", "Atmos_07", "Atmos_08", "Atmos_09", "Atmos_10",
+]
 
 
-def run_passive_case(case_id: str) -> Path:
+def run_passive_case(case_id: str) -> dict[str, Any]:
     if case_id == "Atmos_01":
         plant = _load_plant("sphere", "RocketSim_Plant_PassiveSphere6DOF")
         r0, v0, q0, w0 = build_eci_ic(0.0, 0.0, 30000.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (-0.004178073, 0.0, 0.0))
@@ -114,6 +119,33 @@ def run_passive_case(case_id: str) -> Path:
         plant = _load_plant("brick", "RocketSim_Plant_PassiveBrick6DOF")
         r0, v0, q0, w0 = build_eci_ic(0.0, 0.0, 30000.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (9.995821927, 20.0, 30.0))
         params = dict(CD=0.0, r_start=r0, v_start=v0, q_start=q0, omega_start=w0)
+        t_end, dt_out = 30.0, 0.01
+    elif case_id == "Atmos_03":
+        plant = _load_plant("brick", "RocketSim_Plant_PassiveBrick6DOF")
+        r0, v0, q0, w0 = build_eci_ic(0.0, 0.0, 30000.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (9.995821927, 20.0, 30.0))
+        params = dict(CD=0.0, Clp=-1.0, Cmq=-1.0, Cnr=-1.0, r_start=r0, v_start=v0, q_start=q0, omega_start=w0)
+        t_end, dt_out = 30.0, 0.01
+    elif case_id == "Atmos_04":
+        plant = _load_plant("sphere", "RocketSim_Plant_PassiveSphere6DOF")
+        r0, v0, q0, w0 = build_eci_ic(
+            0.0, 0.0, 30000.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (10.0, 20.0, 30.0),
+            spherical_earth=True, rotating_earth=False,
+        )
+        params = dict(
+            CD=0.1, use_spherical_earth=1.0, earth_omega=0.0, gravity_j2_scale=0.0,
+            r_start=r0, v_start=v0, q_start=q0, omega_start=w0,
+        )
+        t_end, dt_out = 30.0, 0.01
+    elif case_id == "Atmos_05":
+        plant = _load_plant("sphere", "RocketSim_Plant_PassiveSphere6DOF")
+        r0, v0, q0, w0 = build_eci_ic(
+            0.0, 0.0, 30000.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (9.995821927, 20.0, 30.0),
+            spherical_earth=True, rotating_earth=True,
+        )
+        params = dict(
+            CD=0.1, use_spherical_earth=1.0, gravity_j2_scale=0.0,
+            r_start=r0, v_start=v0, q_start=q0, omega_start=w0,
+        )
         t_end, dt_out = 30.0, 0.01
     elif case_id == "Atmos_06":
         plant = _load_plant("sphere", "RocketSim_Plant_PassiveSphere6DOF")
@@ -128,7 +160,8 @@ def run_passive_case(case_id: str) -> Path:
     elif case_id in ("Atmos_07", "Atmos_08", "Atmos_10"):
         plant = _load_plant("sphere", "RocketSim_Plant_PassiveSphere6DOF")
         v_ned0 = (1000.0, 0.0, -1000.0) if case_id == "Atmos_10" else (0.0, 0.0, 0.0)
-        r0, v0, q0, w0 = build_eci_ic(0.0, 0.0, 0.0 if case_id == "Atmos_10" else 30000.0, v_ned0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+        w_ecef0 = (0.0, 0.0, 0.0) if case_id == "Atmos_10" else (-0.004178073, 0.0, 0.0)
+        r0, v0, q0, w0 = build_eci_ic(0.0, 0.0, 0.0 if case_id == "Atmos_10" else 30000.0, v_ned0, (0.0, 0.0, 0.0), w_ecef0)
         params = dict(CD=0.1, r_start=r0, v_start=v0, q_start=q0, omega_start=w0)
         ft = 0.3048
         if case_id == "Atmos_07":
