@@ -1,32 +1,24 @@
 # Project Roadmap (`plan.md`)
 
-Current baseline (`main`): `RocketPlant6DOF` (14 states), `PassiveSphere6DOF` (13 states), and `PassiveBrick6DOF` (13 states) compiled via Rumoca 0.11.1 (`c-ode`, `casadi-ode`, `jax-ode`, `rust-fixed-ode`), validated against NASA NESC Atmospheric Check-cases 1, 2, 6, 9, and 17 (`8.09 ft` Py / `9.02 ft` C99 vs SIM 04 at `t = 200 s`), with automated `Makefile` and GitHub Actions CI pipelines.
+Current baseline (`main`): `CoreRigidBody6DOF` shared base, `RocketPlant6DOF` (14 states), `PassiveSphere6DOF` (13 states), `PassiveBrick6DOF` (13 states), and `OrbitalSpacecraft6DOF` (13 states) compiled via Rumoca 0.11.1 (`c-ode`, `casadi-ode`, `jax-ode`, `rust-fixed-ode`), validated across **37 NASA NESC 2015 check-cases** (`Atmos 01–10`, `Atmos 17` at `8.10 ft` Py / `9.02 ft` C99, and all 26 orbital scenarios `Orbit 02–11`), with `48/48` pytest passing and automated `Makefile` / GitHub Actions CI pipelines.
 
 ---
 
 ## High Priority
 
 ### 1. [x] Refactor `RocketSim.Plant` with Shared Base Model (`extends`) — Completed
-- Extracted common parameters, 13-state rigid-body EOMs, WGS-84/J2/US76 environment calls, and shared telemetry outputs into `RocketSim.Plant.RigidBodyBase6DOF` (plus `PassiveBodyBase6DOF` for passive drag bodies).
-- Refactored `PassiveSphere6DOF`, `PassiveBrick6DOF`, and `RocketPlant6DOF` to `extends` the shared base models with exact preserved state counts (`13` / `14`), `0` algebraic loops, all 4 targets compiling, and zero NESC regression.
+- Extracted `CoreRigidBody6DOF` (13 states, full symmetric 3×3 inertia via `Quat.solveSymmetric3x3`), `RigidBodyBase6DOF` (atmospheric base), and `PassiveBodyBase6DOF` (passive drag base).
+- Refactored `PassiveSphere6DOF`, `PassiveBrick6DOF`, `RocketPlant6DOF`, and `OrbitalSpacecraft6DOF` to `extends` the shared base models with `0` algebraic loops, all 4 targets compiling, and zero regression.
 
-### 2. Add Missing Environmental Models
-- **Wind models (`RocketSim.Environment.Wind`):**
-  - Steady wind vector in NED (`Atmos 07`) and altitude-varying 2D wind shear `V_wind(h)` (`Atmos 08`), injected into `airRelativeVelocityECI` cleanly without extra states.
-- **Gravity & geodesy variants:**
-  - Spherical non-rotating and rotating Earth models + inverse-square `1/r²` gravitation (`Atmos 04`, `Atmos 05`, `Orbit 02`).
-  - Higher-order spherical harmonic gravitation (`4×4` and `8×8` EGM96/WGS-84) in ECEF rotated back to ECI (`Orbit 03A/B`, `Orbit 07A–D`).
-- **Orbital environment:**
-  - Full ECI↔ECEF RNP (rotation, nutation, precession) transformation for orbital check-cases.
-  - Third-body solar/lunar gravitational perturbations (`Orbit 04`, `Orbit 07A–D`).
-  - Upper-atmosphere thermospheric density models (MET / Jacchia-style minimal/mean/maximal solar activity for `Orbit 05A–C`, `Orbit 06B`, `Orbit 07C/D`, `Orbit FULL`).
-  - Gravity-gradient torque model for elongated orbital bodies (`Orbit 10A–D`).
+### 2. [x] Add Missing Environmental Models — Completed
+- **Wind models (`RigidBodyBase6DOF`):** Steady NED wind (`Atmos 07`) and 2D altitude wind shear `V_wind(h)` (`Atmos 08`).
+- **Gravity & geodesy variants (`Geodesy.mo`, `GravityJ2.mo`, `GravityHarmonics.mo`):** Equal-area spherical Earth (`r_sphere`), selectable `earth_omega`, branch-free `1/r²` / J2 gravitation (`Atmos 04`, `Atmos 05`), and precomputed unnormalized GEM-T1 `4×4` & `8×8` Cunningham harmonics (`Orbit 03A/B`, `Orbit 07A–D`, `Orbit 11`).
+- **Brick aerodynamic damping (`PassiveBrick6DOF.mo`):** `brick_aero.dml` rotational damping (`Atmos 03`).
+- **Orbital environment:** `EarthOrientation.mo` (IAU-76 precession, top-18 IAU-80 nutation, IAU-82 GMST, IAU-94 GAST; `< 0.22 m` ECEF), `ThirdBodyEphemeris.mo` (analytic Sun + 16-term ELP-2000 Moon), `ThermosphereMET.mo` (Jacchia 1970 / NASA CR-179359 MET with 10-pt GL quadrature & 2500 km cutoff; `0.80–1.13%` median ρ err), and spherical central-body gravity-gradient torque (`Orbit 10A–D`, `Orbit 11`).
 
-### 3. Complete Remaining NESC Check-Cases (Orbital First)
-1. **Orbital Check-Cases (Priority 1):**
-   - `Orbit 02` (ISS orbit propagation), `Orbit 03A/B` (`4×4` and `8×8` gravity), `Orbit 04` (planet ephemeris / 3rd-body), `Orbit 05A–C` (orbital atmosphere), `Orbit 06A–D` (sphere drag & cylinder maneuvers), `Orbit 07A–D` (combined translational), `Orbit 08A–B` & `09A–D` (ISS torque-free & torqued rotation), `Orbit 10A–D` (gravity-gradient cylinder), and `Orbit FULL` (all effects).
-2. **Remaining Non-Aircraft Atmospheric Check-Cases (Priority 2):**
-   - `Atmos 03` (brick with rotational aerodynamic damping), `Atmos 04` & `Atmos 05` (spherical Earth variants), `Atmos 07` & `Atmos 08` (steady wind & wind shear), and `Atmos 10` (northward cannonball / Coriolis).
+### 3. [x] Complete Remaining NESC Check-Cases (Orbital First, No F-16) — Completed
+1. **All 26 Orbital Check-Cases:** `Orbit 02`, `03A/B`, `04`, `05A–C`, `06A–D`, `07A–D`, `08A/B`, `09A–D`, `10A–D`, and `11` (Full) validated vs SIM B (`0.000–0.090 m` drag-free/pulse, `1.47 m` escape `06D`, `12.3–38.3 m` MET drag `06B/07C/07D/11`, `~54–159 ms` per 8 h orbit = `181k–529k×` RT).
+2. **All 11 Non-Aircraft Atmospheric Check-Cases:** `Atmos 01–10` (`0.000–0.006 ft`, `0.0000–0.0046 deg` Euler vs SIM 04) and `Atmos 17` (`8.10 ft` Py / `9.02 ft` C99 vs SIM 04).
 
 ---
 
