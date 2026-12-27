@@ -10,4 +10,5 @@ paths = [
   '''^build/''',
   '''^results/.*\.csv$''',
   '''^results/junit\.xml$''',
+  '''^results/plots/simupy_style/''',
 ]

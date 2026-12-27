@@ -51,12 +51,14 @@ python/
   controller.py                   Python mirror of external zero-delay staging controller + CM handoff
   run_sim.py                      Runs Atmos 01–10, 17, and Orbit 02–11 via DOP853 (exact pulse segments)
   compare.py                      Computes residuals vs NESC datasets and generates validation plots
+  simupy_plots.py                 Generates SimuPy-Flight-style plots reusing vendored nesc_testcase_helper.py
   benchmark.py                    C99 HIL latency/RTF and JAX vmap+jit throughput benchmarks
 docs/chapter1_study.md            NESC assumptions, jet-damping proof, discrepancy fixes, MultiBody trade-off
 docs/nesc_errata.md               Complete 16-item catalog of NESC doc mistakes, mismatches, and archive defects
+third_party/simupy_flight/        Unmodified NASA nesc_testcase_helper.py + NOSA-1.3 LICENSE & NOTICE.md
 results/validation_report.md      Full 37-case quantitative validation, errata, and benchmark tables
-results/plots/                    Generated atmospheric and orbital validation figures
-tests/                            Unit, codegen/AD, and end-to-end 37-case NESC pytest suite (48 tests)
+results/plots/                    Generated atmospheric, orbital, and SimuPy-Flight-style validation figures
+tests/                            Unit, codegen/AD, plotting, and end-to-end 37-case NESC pytest suite
 ```
 
 ### Minimal States (No `Modelica.Mechanics.MultiBody` Overhead)
@@ -113,7 +115,7 @@ pip install -r requirements.txt
 make pipeline
 ```
 
-Individual `Makefile` targets are also available: `make fetch`, `make all`, `make sim`, `make validate`, `make test`, `make benchmark`, `make secret-check`, and `make clean`.
+Individual `Makefile` targets are also available: `make fetch`, `make all`, `make sim`, `make validate`, `make simupy-plots`, `make test`, `make benchmark`, `make secret-check`, and `make clean`.
 
 ### Automated CI Pipelines (GitHub Actions)
 - **[`.github/workflows/ci.yml`](.github/workflows/ci.yml):** Runs on pushes and PRs to `main` (and manual dispatch). Executes **Gitleaks** (`gitleaks/gitleaks-action@v3`) secret scanning and internal path hygiene, caches NASA NESC 2015 reference data (`nesc-2015-ref-v2`), compiles Modelica plants to C99/CasADi/JAX, runs C99 and Python check-cases, posts validation & benchmark tables to the job summary, enforces `pytest` gates (JUnit XML), and uploads plots and generated code as artifacts (`retention-days: 14`).
@@ -133,4 +135,4 @@ Individual `Makefile` targets are also available: `make fetch`, `make all`, `mak
 | `Orbit 06D` (escape pulse to `105,600 km`) | NESC SIM B | **1.469 m** ECI, **3.631 m** ECEF | `54.4 ms` (`528,988× RT`) |
 | `Orbit 06B, 07C/D, 11` (MET drag & full ISS 6-DoF) | NESC SIM B | **12.3–38.3 m** ECI (`≤ 0.1324°`) | `119–159 ms` (`181k–242k× RT`) |
 
-Full tables for all 37 cases and HIL/JAX benchmarks are in [results/validation_report.md](results/validation_report.md). The complete 16-item catalog of NASA NESC documentation mistakes, mismatches, and archive defects is in [docs/nesc_errata.md](docs/nesc_errata.md).
+Full tables for all 37 cases and HIL/JAX benchmarks are in [results/validation_report.md](results/validation_report.md). SimuPy-Flight-style per-case comparison plots (all 37 cases, 422 plots, gitignored) are generated locally via `make simupy-plots` (into `results/plots/simupy_style/README.md`) and uploaded in CI under the `rumoca-6dof-artifacts` artifact. The complete 16-item catalog of NASA NESC documentation mistakes, mismatches, and archive defects is in [docs/nesc_errata.md](docs/nesc_errata.md).

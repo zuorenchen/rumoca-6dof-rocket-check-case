@@ -71,6 +71,9 @@ jobs:
       - name: Validate against NESC datasets and generate plots
         run: python3 python/compare.py --markdown-summary "$GITHUB_STEP_SUMMARY"
 
+      - name: Generate SimuPy-Flight-style comparison plots
+        run: python3 python/simupy_plots.py
+
       - name: Run pytest suite
         run: pytest -v --junitxml=results/junit.xml
 
