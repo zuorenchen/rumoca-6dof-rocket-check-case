@@ -15,7 +15,7 @@ from scipy.integrate import solve_ivp
 
 from c_plant_wrapper import CPlant
 from controller import FlightPhase, StagingController
-from ic_builder import FT2M, LBF2N, SLUG2KG, build_eci_ic
+from ic_builder import FT2M, LBF2N, SLUG2KG, build_eci_ic, build_orbital_ic
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BUILD_DIR = REPO_ROOT / "build"
@@ -25,6 +25,63 @@ RAD2DEG = 180.0 / math.pi
 PA2PSF = (FT2M * FT2M) / LBF2N
 RHO2SLUGFT3 = (FT2M * FT2M * FT2M) / SLUG2KG
 NM2FTLBF = 1.0 / (LBF2N * FT2M)
+
+# Reference J2000 ECI orbits (NASA Vol. II Tables 45-46)
+ORB_CIRC = (
+    (-4292653.41, 955168.47, 5139356.57),
+    (109.649663, -7527.726490, 1484.521489),
+)
+ORB_ELLIP = (
+    (-4315967.74, 960356.20, 5167269.53),
+    (129.091037, -7491.513855, 1452.515654),
+)
+
+# Reference spacecraft inertia & geometry (Orbital_models.zip, Vol. II Sec. B.1)
+VEHICLES: dict[str, dict[str, float]] = {
+    "ISS": dict(
+        mass_kg=400000.0, Ixx=1.02e8, Iyy=0.91e8, Izz=1.64e8,
+        Ixy=6.96e6, Iyz=-5.90e5, Izx=5.48e6, S_ref_m2=1400.0,
+    ),
+    "SPHERE": dict(
+        mass_kg=1.0, Ixx=2.0 / (5.0 * math.pi), Iyy=2.0 / (5.0 * math.pi), Izz=2.0 / (5.0 * math.pi),
+        Ixy=0.0, Iyz=0.0, Izx=0.0, S_ref_m2=1.0,
+    ),
+    "CYLINDER": dict(
+        mass_kg=1000.0, Ixx=500.0, Iyy=12250.0, Izz=12250.0,
+        Ixy=0.0, Iyz=0.0, Izx=0.0, S_ref_m2=1.0,
+    ),
+}
+
+# All 26 NASA NESC orbital check-cases (duration 28800 s, dt_out 60 s = 481 rows)
+# Fields: (case_id, veh, orbit, grav, atmos, f107, ap, CD, tb, gg, att_deg, eul_order, rate_mode, extra_rate, pulse)
+ORBITAL_CASES: list[dict[str, Any]] = [
+    dict(id="Orbit_02",  veh="ISS",      orb=ORB_CIRC,  grav=0.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_03A", veh="ISS",      orb=ORB_CIRC,  grav=4.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_03B", veh="ISS",      orb=ORB_CIRC,  grav=8.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_04",  veh="ISS",      orb=ORB_CIRC,  grav=0.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.0,  tb=1.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_05A", veh="ISS",      orb=ORB_ELLIP, grav=0.0, atmos=2.0, f107=70.0,  ap=0.0,  CD=0.0,  tb=0.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_05B", veh="ISS",      orb=ORB_ELLIP, grav=0.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_05C", veh="ISS",      orb=ORB_ELLIP, grav=0.0, atmos=2.0, f107=250.0, ap=25.0, CD=0.0,  tb=0.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_06A", veh="SPHERE",   orb=ORB_ELLIP, grav=0.0, atmos=1.0, f107=128.8, ap=15.7, CD=0.02, tb=0.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_06B", veh="SPHERE",   orb=ORB_ELLIP, grav=0.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.02, tb=0.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_06C", veh="CYLINDER", orb=ORB_CIRC,  grav=0.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=0.0, att=(0.0, 0.0, 0.0),   order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=(1000.0, 1093.0, {"F_ctrl_by": -29000.0})),
+    dict(id="Orbit_06D", veh="CYLINDER", orb=ORB_CIRC,  grav=0.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=0.0, att=(0.0, 0.0, 0.0),   order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=(1000.0, 1048.0, {"F_ctrl_bx": 66400.0})),
+    dict(id="Orbit_07A", veh="SPHERE",   orb=ORB_ELLIP, grav=4.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.0,  tb=1.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_07B", veh="SPHERE",   orb=ORB_ELLIP, grav=8.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.0,  tb=1.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_07C", veh="SPHERE",   orb=ORB_ELLIP, grav=4.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.02, tb=1.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_07D", veh="SPHERE",   orb=ORB_ELLIP, grav=8.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.02, tb=1.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_08A", veh="ISS",      orb=ORB_CIRC,  grav=0.0, atmos=0.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_inertial", extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_08B", veh="ISS",      orb=ORB_CIRC,  grav=0.0, atmos=0.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_09A", veh="ISS",      orb=ORB_CIRC,  grav=0.0, atmos=0.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_inertial", extra=(0.0, 0.0, 0.0),  pulse=(1000.0, 2000.0, {"M_ctrl_bx": 10.0})),
+    dict(id="Orbit_09B", veh="ISS",      orb=ORB_CIRC,  grav=0.0, atmos=0.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=(1000.0, 2000.0, {"M_ctrl_bx": 10.0})),
+    dict(id="Orbit_09C", veh="ISS",      orb=ORB_CIRC,  grav=0.0, atmos=0.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_inertial", extra=(0.0, 0.0, 0.0),  pulse=(1000.0, 2000.0, {"F_ctrl_bx": 10.0, "M_ctrl_bx": 10.0})),
+    dict(id="Orbit_09D", veh="ISS",      orb=ORB_CIRC,  grav=0.0, atmos=0.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=0.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=(1000.0, 2000.0, {"F_ctrl_bx": 10.0, "M_ctrl_bx": 10.0})),
+    dict(id="Orbit_10A", veh="CYLINDER", orb=ORB_CIRC,  grav=0.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=1.0, att=(0.0, 85.0, 1.0),  order="231", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_10B", veh="CYLINDER", orb=ORB_CIRC,  grav=0.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=1.0, att=(0.0, 85.0, 1.0),  order="231", rmode="zero_lvlh",     extra=(0.0, 0.01, 0.0), pulse=None),
+    dict(id="Orbit_10C", veh="CYLINDER", orb=ORB_ELLIP, grav=0.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=1.0, att=(0.0, 85.0, 1.0),  order="231", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+    dict(id="Orbit_10D", veh="CYLINDER", orb=ORB_ELLIP, grav=0.0, atmos=2.0, f107=128.8, ap=15.7, CD=0.0,  tb=0.0, gg=1.0, att=(0.0, 85.0, 1.0),  order="231", rmode="zero_lvlh",     extra=(0.0, 0.01, 0.0), pulse=None),
+    dict(id="Orbit_11",  veh="ISS",      orb=ORB_ELLIP, grav=8.0, atmos=2.0, f107=128.8, ap=15.7, CD=2.0,  tb=1.0, gg=1.0, att=(0.0, -11.6, 0.0), order="321", rmode="zero_lvlh",     extra=(0.0, 0.0, 0.0),  pulse=None),
+]
 
 
 def _load_plant(short: str, prefix_file: str) -> CPlant:
@@ -101,6 +158,46 @@ def _write_csv(path: Path, t_arr: np.ndarray, x_arr: np.ndarray, p_list: list[np
             if is_rocket:
                 row.append(xi[13])
             w.writerow(row)
+
+
+def _write_orbital_csv(path: Path, t_arr: np.ndarray, x_arr: np.ndarray, p_list: list[np.ndarray], plant: CPlant) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    y_slots = {
+        k: plant.y_slot(k)
+        for k in [
+            "r_ecef", "alt_m", "euler_lvlh_rad", "T_K", "rho_kg_m3", "g_earth_eci", "g_3b_eci",
+        ]
+    }
+    headers = [
+        "time",
+        "gePosition_m_X", "gePosition_m_Y", "gePosition_m_Z",
+        "eiPosition_m_X", "eiPosition_m_Y", "eiPosition_m_Z",
+        "eiVelocity_m_s_X", "eiVelocity_m_s_Y", "eiVelocity_m_s_Z",
+        "eulerAngle_rad_Roll", "eulerAngle_rad_Pitch", "eulerAngle_rad_Yaw",
+        "bodyAngularRateWrtEi_rad_s_Roll", "bodyAngularRateWrtEi_rad_s_Pitch", "bodyAngularRateWrtEi_rad_s_Yaw",
+        "altitudeMsl_m", "airDensity_kg_m3", "ambientTemperature_dgK",
+        "eiGravitation_m_s2_X", "eiGravitation_m_s2_Y", "eiGravitation_m_s2_Z",
+    ]
+    with path.open("w", newline="") as fp:
+        w = csv.writer(fp)
+        w.writerow(headers)
+        for ti, xi, pi in zip(t_arr, x_arr, p_list):
+            y = plant.refresh(float(ti), xi, pi)
+            re = y[y_slots["r_ecef"] : y_slots["r_ecef"] + 3]
+            eul = y[y_slots["euler_lvlh_rad"] : y_slots["euler_lvlh_rad"] + 3]
+            ge = y[y_slots["g_earth_eci"] : y_slots["g_earth_eci"] + 3]
+            w.writerow([
+                f"{ti:.6f}",
+                re[0], re[1], re[2],
+                xi[0], xi[1], xi[2],
+                xi[3], xi[4], xi[5],
+                eul[0], eul[1], eul[2],
+                xi[10], xi[11], xi[12],
+                y[y_slots["alt_m"]],
+                y[y_slots["rho_kg_m3"]],
+                y[y_slots["T_K"]],
+                ge[0], ge[1], ge[2],
+            ])
 
 
 PASSIVE_CASES = [
@@ -198,6 +295,98 @@ def run_passive_case(case_id: str) -> dict[str, Any]:
     )
     return {
         "case": case_id,
+        "csv": out_csv,
+        "sim_duration_s": t_end,
+        "solve_ms": solve_s * 1000.0,
+        "total_ms": total_s * 1000.0,
+        "solve_rtf": t_end / solve_s,
+    }
+
+
+def run_orbital_case(spec: dict[str, Any], plant: CPlant) -> dict[str, Any]:
+    cid = spec["id"]
+    veh = VEHICLES[spec["veh"]]
+    r_orb, v_orb = spec["orb"]
+    r0, v0, q0, w0 = build_orbital_ic(
+        r_orb, v_orb, spec["att"],
+        rate_mode=spec["rmode"],
+        euler_order=spec["order"],
+        extra_lvlh_rate_deg_s=spec["extra"],
+    )
+    base_params: dict[str, Any] = dict(
+        r_start=r0, v_start=v0, q_start=q0, omega_start=w0,
+        qnorm_gain=0.0,
+        F_ctrl_bx=0.0, F_ctrl_by=0.0, F_ctrl_bz=0.0,
+        M_ctrl_bx=0.0, M_ctrl_by=0.0, M_ctrl_bz=0.0,
+        grav_order=spec["grav"],
+        use_third_body=spec["tb"],
+        use_grav_gradient=spec["gg"],
+        atmos_mode=spec["atmos"],
+        f107=spec["f107"],
+        f107_bar=spec["f107"],
+        ap=spec["ap"],
+        CD=spec["CD"],
+        **veh,
+    )
+    p_base = plant.make_params(base_params)
+    t_end, dt_out = 28800.0, 60.0
+    t_grid = np.round(np.arange(0.0, t_end + 0.5 * dt_out, dt_out), 6)
+
+    t_wall0 = time.perf_counter()
+    solve_s = 0.0
+    x_cur = np.concatenate([r0, v0, q0, w0])
+    pulse = spec["pulse"]
+
+    if pulse is None:
+        segments = [(0.0, t_end, p_base)]
+    else:
+        t_on, t_off, wrench = pulse
+        p_on = p_base.copy()
+        for k, val in wrench.items():
+            p_on[plant.p_slot(k)] = val
+        segments = [(0.0, t_on, p_base), (t_on, t_off, p_on), (t_off, t_end, p_base)]
+
+    ts_out: list[np.ndarray] = []
+    xs_out: list[np.ndarray] = []
+    ps_out: list[np.ndarray] = []
+    for t0, t1, p_seg in segments:
+        ts0 = time.perf_counter()
+        sol = solve_ivp(
+            lambda t, x, _p=p_seg: plant.rhs(t, x, _p),
+            (t0, t1),
+            x_cur,
+            method="DOP853",
+            dense_output=True,
+            rtol=1e-12,
+            atol=1e-12,
+        )
+        solve_s += time.perf_counter() - ts0
+        if not sol.success:
+            raise RuntimeError(f"{cid} segment [{t0}, {t1}] failed: {sol.message}")
+        if t1 < t_end - 1e-9:
+            mask = (t_grid >= t0 - 1e-9) & (t_grid < t1 - 1e-9)
+        else:
+            mask = t_grid >= t0 - 1e-9
+        if ts_out and mask.any() and t_grid[mask][0] <= ts_out[-1][-1] + 1e-9:
+            mask[np.argmax(mask)] = False
+        t_sel = t_grid[mask]
+        if t_sel.size > 0:
+            ts_out.append(t_sel)
+            xs_out.append(sol.sol(t_sel).T)
+            ps_out.extend([p_seg] * t_sel.size)
+        x_cur = sol.y[:, -1].copy()
+
+    t_all = np.concatenate(ts_out)
+    x_all = np.vstack(xs_out)
+    out_csv = RESULTS_DIR / f"{cid.lower()}_rumoca.csv"
+    _write_orbital_csv(out_csv, t_all, x_all, ps_out, plant)
+    total_s = time.perf_counter() - t_wall0
+    print(
+        f"[ok] {cid}: {t_all.size} rows, solve={solve_s*1000:.1f} ms "
+        f"({t_end/solve_s:.0f}x RT), total={total_s*1000:.1f} ms -> {out_csv.relative_to(REPO_ROOT)}"
+    )
+    return {
+        "case": cid,
         "csv": out_csv,
         "sim_duration_s": t_end,
         "solve_ms": solve_s * 1000.0,
@@ -335,6 +524,15 @@ def main() -> None:
         "total_ms": c17["total_ms"],
         "solve_rtf": c17["solve_rtf"],
     }
+    orb_plant = _load_plant("orbital", "RocketSim_Plant_OrbitalSpacecraft6DOF")
+    for spec in ORBITAL_CASES:
+        ores = run_orbital_case(spec, orb_plant)
+        timings[ores["case"]] = {
+            "sim_duration_s": ores["sim_duration_s"],
+            "solve_ms": ores["solve_ms"],
+            "total_ms": ores["total_ms"],
+            "solve_rtf": ores["solve_rtf"],
+        }
     timings_path = RESULTS_DIR / "sim_timings.json"
     timings_path.parent.mkdir(parents=True, exist_ok=True)
     timings_path.write_text(json.dumps(timings, indent=2) + "\n")

@@ -11,7 +11,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "python"))
 
-from compare import compare_case17, compare_passive_case
+from compare import compare_case17, compare_orbital_case, compare_passive_case
 
 
 @pytest.mark.parametrize("case_id,max_allowed_ft", [
@@ -49,3 +49,52 @@ def test_case17_matches_sim04_within_target_band() -> None:
     assert c_end <= 22.0, f"Native C99 vs SIM 04 final error {c_end:.3f} ft > 22 ft"
     assert py_vs_c <= 1.0, f"Python vs C99 parity {py_vs_c:.3f} ft > 1 ft"
     assert c17["col_report"]["eulerAngle_deg_Pitch"]["py_vs_04"][0] <= 0.01
+
+
+@pytest.mark.parametrize(
+    "case_id,max_eci_m,max_ecef_m,max_eul_deg,max_rate_deg_s,max_med_rho_rel",
+    [
+        ("Orbit_02",    0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_03A",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_03B",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_04",    0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_05A",   0.5,   1.0, 0.05, 0.005, 0.02),
+        ("Orbit_05B",   0.5,   1.0, 0.05, 0.005, 0.02),
+        ("Orbit_05C",   0.5,   1.0, 0.05, 0.005, 0.02),
+        ("Orbit_06A",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_06B", 100.0, 100.0, 0.05, 0.005, None),
+        ("Orbit_06C",   1.0,   1.0, 0.05, 0.005, None),
+        ("Orbit_06D",   5.0,  10.0, 0.05, 0.005, None),
+        ("Orbit_07A",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_07B",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_07C", 100.0, 100.0, 0.05, 0.005, None),
+        ("Orbit_07D", 100.0, 100.0, 0.05, 0.005, None),
+        ("Orbit_08A",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_08B",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_09A",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_09B",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_09C",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_09D",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_10A",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_10B",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_10C",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_10D",   0.5,   1.0, 0.05, 0.005, None),
+        ("Orbit_11",  100.0, 100.0, 0.25, 0.005, None),
+    ],
+)
+def test_orbital_cases_match_sim_b(
+    case_id: str,
+    max_eci_m: float,
+    max_ecef_m: float,
+    max_eul_deg: float,
+    max_rate_deg_s: float,
+    max_med_rho_rel: float | None,
+) -> None:
+    res = compare_orbital_case(case_id)
+    sB = next(s for s in res["sims"] if s["sim"].endswith("sim_B"))
+    assert sB["final_eci_err_m"] <= max_eci_m, f"{case_id} ECI err {sB['final_eci_err_m']:.3f} m > {max_eci_m}"
+    assert sB["max_ecef_err_m"] <= max_ecef_m, f"{case_id} ECEF err {sB['max_ecef_err_m']:.3f} m > {max_ecef_m}"
+    assert sB["max_eul_err_deg"] <= max_eul_deg, f"{case_id} Euler err {sB['max_eul_err_deg']:.4f} deg > {max_eul_deg}"
+    assert sB["max_rate_err_deg_s"] <= max_rate_deg_s, f"{case_id} rate err {sB['max_rate_err_deg_s']:.5f} deg/s > {max_rate_deg_s}"
+    if max_med_rho_rel is not None:
+        assert sB["med_rho_rel"] <= max_med_rho_rel, f"{case_id} med rho rel err {sB['med_rho_rel']:.4f} > {max_med_rho_rel}"

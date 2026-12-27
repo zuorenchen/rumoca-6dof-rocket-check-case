@@ -291,10 +291,184 @@ def _fmt_timing(timings: dict[str, dict[str, float]], key: str) -> tuple[str, st
     return f"{entry['solve_ms']:.1f}", f"{entry['solve_rtf']:.0f}×"
 
 
+ORBITAL_CASE_IDS = [
+    "Orbit_02", "Orbit_03A", "Orbit_03B", "Orbit_04",
+    "Orbit_05A", "Orbit_05B", "Orbit_05C",
+    "Orbit_06A", "Orbit_06B", "Orbit_06C", "Orbit_06D",
+    "Orbit_07A", "Orbit_07B", "Orbit_07C", "Orbit_07D",
+    "Orbit_08A", "Orbit_08B",
+    "Orbit_09A", "Orbit_09B", "Orbit_09C", "Orbit_09D",
+    "Orbit_10A", "Orbit_10B", "Orbit_10C", "Orbit_10D",
+    "Orbit_11",
+]
+
+
+def _is_corrupted_orbital_ref(ref: dict[str, np.ndarray]) -> bool:
+    if "eiPosition_m_X" not in ref or ref["time"].size == 0:
+        return True
+    rmag = np.sqrt(ref["eiPosition_m_X"] ** 2 + ref["eiPosition_m_Y"] ** 2 + ref["eiPosition_m_Z"] ** 2)
+    if float(np.nanmax(rmag)) < 1.0e6:
+        return True
+    if "airDensity_kg_m3" in ref:
+        rho = ref["airDensity_kg_m3"]
+        if np.any(np.isfinite(rho)) and float(np.nanmin(rho)) < -1.0e-20:
+            return True
+    return False
+
+
+def compare_orbital_case(case_id: str) -> dict[str, Any]:
+    our_csv = RESULTS_DIR / f"{case_id.lower()}_rumoca.csv"
+    ours = load_csv(our_csv)
+    case_dir = REF_DATA / case_id
+    sim_csvs = sorted(case_dir.rglob("*.csv"))
+    eul_cols = ("eulerAngle_rad_Roll", "eulerAngle_rad_Pitch", "eulerAngle_rad_Yaw")
+    rate_cols = (
+        "bodyAngularRateWrtEi_rad_s_Roll",
+        "bodyAngularRateWrtEi_rad_s_Pitch",
+        "bodyAngularRateWrtEi_rad_s_Yaw",
+    )
+    metrics = []
+    skipped = []
+    for sp in sim_csvs:
+        ref = load_csv(sp)
+        if _is_corrupted_orbital_ref(ref):
+            skipped.append(sp.stem)
+            continue
+        tr = ref["time"]
+        t_max = min(tr[-1], ours["time"][-1])
+        mask = tr <= t_max + 1e-6
+        t = tr[mask]
+        dx = ref["eiPosition_m_X"][mask] - interp_series(t, ours["time"], ours["eiPosition_m_X"])
+        dy = ref["eiPosition_m_Y"][mask] - interp_series(t, ours["time"], ours["eiPosition_m_Y"])
+        dz = ref["eiPosition_m_Z"][mask] - interp_series(t, ours["time"], ours["eiPosition_m_Z"])
+        dr_eci = np.sqrt(dx * dx + dy * dy + dz * dz)
+
+        max_ecef = math.nan
+        if "gePosition_m_X" in ref:
+            ex = ref["gePosition_m_X"][mask] - interp_series(t, ours["time"], ours["gePosition_m_X"])
+            ey = ref["gePosition_m_Y"][mask] - interp_series(t, ours["time"], ours["gePosition_m_Y"])
+            ez = ref["gePosition_m_Z"][mask] - interp_series(t, ours["time"], ours["gePosition_m_Z"])
+            max_ecef = float(np.nanmax(np.sqrt(ex * ex + ey * ey + ez * ez)))
+
+        max_eul_deg = math.nan
+        if all(c in ref for c in eul_cols):
+            e_errs = [
+                np.nanmax(np.abs(angle_diff_deg(np.degrees(ref[c][mask]), np.degrees(interp_series(t, ours["time"], ours[c])))))
+                for c in eul_cols
+            ]
+            max_eul_deg = float(max(e_errs))
+
+        max_rate_deg_s = math.nan
+        if all(c in ref for c in rate_cols):
+            r_errs = [
+                np.nanmax(np.abs(np.degrees(ref[c][mask] - interp_series(t, ours["time"], ours[c]))))
+                for c in rate_cols
+            ]
+            max_rate_deg_s = float(max(r_errs))
+
+        med_rho_rel = math.nan
+        max_rho_rel = math.nan
+        if "airDensity_kg_m3" in ref:
+            r_ref = ref["airDensity_kg_m3"][mask]
+            r_our = interp_series(t, ours["time"], ours["airDensity_kg_m3"])
+            valid = np.isfinite(r_ref) & (r_ref > 1.0e-18) & (r_our > 0.0)
+            if np.any(valid) and float(np.nanstd(r_our[valid])) > 0.0:
+                rel = np.abs(r_our[valid] - r_ref[valid]) / r_ref[valid]
+                med_rho_rel = float(np.median(rel))
+                max_rho_rel = float(np.max(rel))
+
+        med_temp_err_k = math.nan
+        if "ambientTemperature_dgK" in ref:
+            t_ref = ref["ambientTemperature_dgK"][mask]
+            t_our = interp_series(t, ours["time"], ours["ambientTemperature_dgK"])
+            valid = np.isfinite(t_ref) & (t_ref > 0.0)
+            if np.any(valid):
+                med_temp_err_k = float(np.median(np.abs(t_our[valid] - t_ref[valid])))
+
+        metrics.append({
+            "sim": sp.stem,
+            "final_eci_err_m": float(dr_eci[-1]),
+            "max_eci_err_m": float(np.nanmax(dr_eci)),
+            "max_ecef_err_m": max_ecef,
+            "max_eul_err_deg": max_eul_deg,
+            "max_rate_err_deg_s": max_rate_deg_s,
+            "med_rho_rel": med_rho_rel,
+            "max_rho_rel": max_rho_rel,
+            "med_temp_err_k": med_temp_err_k,
+            "ref": ref,
+        })
+    return {"case": case_id, "ours": ours, "sims": metrics, "skipped": skipped}
+
+
+def make_orbital_plot(orb_res: list[dict[str, Any]]) -> None:
+    PLOTS_DIR.mkdir(parents=True, exist_ok=True)
+    omap = {r["case"]: r for r in orb_res}
+    fig, axes = plt.subplots(2, 2, figsize=(13, 8))
+
+    # Panel 1: ECI position difference vs SIM B for pure-gravity/3rd-body cases
+    ax = axes[0, 0]
+    for cid, color in [("Orbit_02", "#1e293b"), ("Orbit_03A", "#2563eb"), ("Orbit_03B", "#10b981"), ("Orbit_04", "#f59e0b")]:
+        entry = omap[cid]
+        sB = next(s for s in entry["sims"] if s["sim"].endswith("sim_B"))
+        t = sB["ref"]["time"] / 3600.0
+        dr = np.sqrt(
+            (sB["ref"]["eiPosition_m_X"] - interp_series(sB["ref"]["time"], entry["ours"]["time"], entry["ours"]["eiPosition_m_X"])) ** 2
+            + (sB["ref"]["eiPosition_m_Y"] - interp_series(sB["ref"]["time"], entry["ours"]["time"], entry["ours"]["eiPosition_m_Y"])) ** 2
+            + (sB["ref"]["eiPosition_m_Z"] - interp_series(sB["ref"]["time"], entry["ours"]["time"], entry["ours"]["eiPosition_m_Z"])) ** 2
+        )
+        ax.plot(t, dr, color=color, lw=1.4, label=f"{cid} (end {dr[-1]:.2f} m)")
+    ax.set_title("2-Body, 4×4, 8×8 & 3rd-Body ECI Error vs SIM B")
+    ax.set_xlabel("Time [hr]")
+    ax.set_ylabel("3D ECI Pos Diff [m]")
+    ax.legend(fontsize=7.5)
+
+    # Panel 2: MET thermospheric density for 05A/B/C
+    ax = axes[0, 1]
+    for cid, color, lbl in [("Orbit_05A", "#2563eb", "05A (Min)"), ("Orbit_05B", "#10b981", "05B (Mean)"), ("Orbit_05C", "#ef4444", "05C (Max)")]:
+        entry = omap[cid]
+        sB = next(s for s in entry["sims"] if s["sim"].endswith("sim_B"))
+        ax.semilogy(sB["ref"]["time"] / 3600.0, sB["ref"]["airDensity_kg_m3"], color=color, lw=1.0, alpha=0.55)
+        ax.semilogy(entry["ours"]["time"] / 3600.0, entry["ours"]["airDensity_kg_m3"], "--", color=color, lw=1.4, label=f"{lbl} (Rumoca MET)")
+    ax.set_title("MET Thermospheric Density vs SIM B (05A/B/C)")
+    ax.set_xlabel("Time [hr]")
+    ax.set_ylabel("Density [kg/m³]")
+    ax.legend(fontsize=7.5)
+
+    # Panel 3: Orbit 06D escape altitude & 06B/07D altitude
+    ax = axes[1, 0]
+    for cid, color in [("Orbit_06B", "#2563eb"), ("Orbit_07D", "#10b981"), ("Orbit_06D", "#ef4444")]:
+        entry = omap[cid]
+        sB = next(s for s in entry["sims"] if s["sim"].endswith("sim_B"))
+        ax.plot(sB["ref"]["time"] / 3600.0, sB["ref"]["altitudeMsl_m"] / 1000.0, color=color, lw=1.0, alpha=0.5)
+        ax.plot(entry["ours"]["time"] / 3600.0, entry["ours"]["altitudeMsl_m"] / 1000.0, "--", color=color, lw=1.4, label=cid)
+    ax.set_title("Orbital Altitude: Drag (06B, 07D) & Escape (06D)")
+    ax.set_xlabel("Time [hr]")
+    ax.set_ylabel("Altitude MSL [km]")
+    ax.legend(fontsize=7.5)
+
+    # Panel 4: Gravity-gradient attitude pitch angle (10A & 11)
+    ax = axes[1, 1]
+    for cid, color in [("Orbit_10A", "#2563eb"), ("Orbit_11", "#ef4444")]:
+        entry = omap[cid]
+        sB = next(s for s in entry["sims"] if s["sim"].endswith("sim_B"))
+        ax.plot(sB["ref"]["time"] / 3600.0, np.degrees(sB["ref"]["eulerAngle_rad_Pitch"]), color=color, lw=1.0, alpha=0.5)
+        ax.plot(entry["ours"]["time"] / 3600.0, np.degrees(entry["ours"]["eulerAngle_rad_Pitch"]), "--", color=color, lw=1.4, label=f"{cid} (Rumoca)")
+    ax.set_title("Gravity-Gradient LVLH Pitch Dynamics (10A, 11)")
+    ax.set_xlabel("Time [hr]")
+    ax.set_ylabel("LVLH Pitch [deg]")
+    ax.legend(fontsize=7.5)
+
+    fig.suptitle("NESC Orbital Check-cases (26 Scenarios): Rumoca 13-State vs SIM B", fontsize=12, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(PLOTS_DIR / "orbital_cases_validation.png", dpi=150)
+    plt.close(fig)
+
+
 def _append_markdown_summary(
     path: Path,
     passive_res: list[dict[str, Any]],
     c17: dict[str, Any],
+    orb_res: list[dict[str, Any]],
     timings: dict[str, dict[str, float]],
 ) -> None:
     lines = [
@@ -344,6 +518,21 @@ def _append_markdown_summary(
         + " | ".join(f"{p[k]['05_max_ft']:.3f}" for k in keys)
         + f" | {c17['dr_05_04'][-1]:.4f} | — | — |"
     )
+    if orb_res:
+        lines.extend([
+            "",
+            "### Orbital Check-cases (`t = 28800 s`, vs SIM B)",
+            "| Case | Final ECI [m] | Max ECEF [m] | Max LVLH Euler [deg] | Max Rate [deg/s] | Med ρ Err [%] | Solve [ms] | RTF |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|",
+        ])
+        for entry in orb_res:
+            sB = next((s for s in entry["sims"] if s["sim"].endswith("sim_B")), entry["sims"][0])
+            ms_o, rtf_o = _fmt_timing(timings, entry["case"])
+            rho_s = "—" if math.isnan(sB["med_rho_rel"]) else f"{100.0 * sB['med_rho_rel']:.2f}"
+            lines.append(
+                f"| `{entry['case']}` | {sB['final_eci_err_m']:.3f} | {sB['max_ecef_err_m']:.3f} | "
+                f"{sB['max_eul_err_deg']:.4f} | {sB['max_rate_err_deg_s']:.5f} | {rho_s} | {ms_o} | {rtf_o} |"
+            )
     lines.append("")
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as fp:
@@ -365,8 +554,11 @@ def main() -> None:
         ]
     ]
     c17 = compare_case17()
+    orb_res = [compare_orbital_case(c) for c in ORBITAL_CASE_IDS if (RESULTS_DIR / f"{c.lower()}_rumoca.csv").exists()]
     timings = _load_timings()
     make_plots(passive_res, c17)
+    if orb_res:
+        make_orbital_plot(orb_res)
 
     print("=== Passive Stepping-Stone Cases (3D ECI final pos diff [ft] & Py DOP853 runtime) ===")
     for entry in passive_res:
@@ -396,8 +588,21 @@ def main() -> None:
             f"C={d['c_vs_04'][0]:.4e} | SIM05={d['05_vs_04'][0]:.4e}"
         )
 
+    if orb_res:
+        print("\n=== Orbital Check-cases vs SIM B (t = 28800 s) ===")
+        for entry in orb_res:
+            sB = next((s for s in entry["sims"] if s["sim"].endswith("sim_B")), entry["sims"][0])
+            ms_o, rtf_o = _fmt_timing(timings, entry["case"])
+            rho_s = "" if math.isnan(sB["med_rho_rel"]) else f", med_rho={100.0*sB['med_rho_rel']:.2f}%"
+            sk_s = f" [skipped: {','.join(entry['skipped'])}]" if entry["skipped"] else ""
+            print(
+                f"  {entry['case']:10s} (solve={ms_o} ms, {rtf_o} RT): "
+                f"ECI_end={sB['final_eci_err_m']:.3f} m, ECEF_max={sB['max_ecef_err_m']:.3f} m, "
+                f"eul={sB['max_eul_err_deg']:.4f} deg, rate={sB['max_rate_err_deg_s']:.5f} deg/s{rho_s}{sk_s}"
+            )
+
     if args.markdown_summary:
-        _append_markdown_summary(Path(args.markdown_summary), passive_res, c17, timings)
+        _append_markdown_summary(Path(args.markdown_summary), passive_res, c17, orb_res, timings)
 
 
 if __name__ == "__main__":
