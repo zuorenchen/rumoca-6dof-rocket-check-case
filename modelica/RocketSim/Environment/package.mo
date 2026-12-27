@@ -1,3 +1,3 @@
 within RocketSim;
-package Environment "Planetary gravitation, WGS-84 geodesy, and US76 atmosphere"
+package Environment "Planetary gravitation, geodesy, Earth orientation, ephemerides, US76, and MET atmospheres"
 end Environment;
