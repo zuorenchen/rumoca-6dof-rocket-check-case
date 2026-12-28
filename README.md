@@ -50,6 +50,7 @@ python/
   c_plant_wrapper.py              ctypes wrapper with dynamic y_slot/p_slot lookup
   controller.py                   Python mirror of external zero-delay staging controller + CM handoff
   run_sim.py                      Runs Atmos 01–10, 17, and Orbit 02–11 via DOP853 (exact pulse segments)
+  run_ascent_to_orbit.py          Extends Atmos 17 rocket to 8 h orbital flight (launch-to-orbit verification)
   compare.py                      Computes residuals vs NESC datasets and generates validation plots
   simupy_plots.py                 Generates SimuPy-Flight-style plots reusing vendored nesc_testcase_helper.py
   benchmark.py                    C99 HIL latency/RTF and JAX vmap+jit throughput benchmarks
@@ -115,7 +116,7 @@ pip install -r requirements.txt
 make pipeline
 ```
 
-Individual `Makefile` targets are also available: `make fetch`, `make all`, `make sim`, `make validate`, `make simupy-plots`, `make test`, `make benchmark`, `make secret-check`, and `make clean`.
+Individual `Makefile` targets are also available: `make fetch`, `make all`, `make sim`, `make ascent-orbit`, `make validate`, `make simupy-plots`, `make test`, `make benchmark`, `make secret-check`, and `make clean`.
 
 ### Automated CI Pipelines (GitHub Actions)
 - **[`.github/workflows/ci.yml`](.github/workflows/ci.yml):** Runs on pushes and PRs to `main` (and manual dispatch). Executes **Gitleaks** (`gitleaks/gitleaks-action@v3`) secret scanning and internal path hygiene, caches NASA NESC 2015 reference data (`nesc-2015-ref-v2`), compiles Modelica plants to C99/CasADi/JAX, runs C99 and Python check-cases, posts validation & benchmark tables to the job summary, enforces `pytest` gates (JUnit XML), and uploads plots and generated code as artifacts (`retention-days: 14`).

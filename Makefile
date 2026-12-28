@@ -2,7 +2,7 @@ CC := gcc
 CFLAGS := -O3 -std=c99 -Wall -Wextra -Ibuild/c_rocket -Icontroller
 LDFLAGS := -lm
 
-.PHONY: all fetch plants c_runner sim validate simupy-plots test benchmark secret-check pipeline clean
+.PHONY: all fetch plants c_runner sim ascent-orbit validate simupy-plots test benchmark secret-check pipeline clean
 
 all: plants c_runner
 
@@ -21,6 +21,9 @@ build/run_case17_c: sim/run_case17.c controller/staging_controller.c build/c_roc
 sim: all
 	./build/run_case17_c results/case17_c.csv 0.002 50
 	python3 python/run_sim.py
+
+ascent-orbit: all
+	python3 python/run_ascent_to_orbit.py
 
 validate:
 	python3 python/compare.py
@@ -52,7 +55,7 @@ secret-check:
 		echo "Secret and path hygiene check clean."; \
 	fi
 
-pipeline: fetch all sim validate simupy-plots test benchmark
+pipeline: fetch all sim ascent-orbit validate simupy-plots test benchmark
 
 clean:
 	rm -rf build results/*.csv results/junit.xml results/ci_summary.md results/plots/simupy_style

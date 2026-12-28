@@ -138,4 +138,5 @@ See [docs/nesc_errata.md](../docs/nesc_errata.md) for the complete 16-item catal
 - [case17_residuals_vs_sim04.png](plots/case17_residuals_vs_sim04.png)
 - [passive_cases_validation.png](plots/passive_cases_validation.png)
 - [orbital_cases_validation.png](plots/orbital_cases_validation.png)
+- [ascent_to_orbit.png](plots/ascent_to_orbit.png) — 8 h two-stage rocket launch-to-orbit verification (`RocketPlant6DOF`, `54.0°` / `160 s` coast → `148.5 × 6,009 km` sustained orbit, `3.20` revolutions, `3.65e-9` rel J2 energy drift)
 - SimuPy-Flight-style per-case comparison plots (`results/plots/simupy_style/`, 422 plots, gitignored): generated locally via `make simupy-plots` and published as CI artifacts (`rumoca-6dof-artifacts`).

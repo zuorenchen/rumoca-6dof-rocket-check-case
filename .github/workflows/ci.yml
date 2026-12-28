@@ -74,6 +74,9 @@ jobs:
       - name: Generate SimuPy-Flight-style comparison plots
         run: python3 python/simupy_plots.py
 
+      - name: Run two-stage rocket ascent-to-orbit simulation
+        run: python3 python/run_ascent_to_orbit.py
+
       - name: Run pytest suite
         run: pytest -v --junitxml=results/junit.xml
 
