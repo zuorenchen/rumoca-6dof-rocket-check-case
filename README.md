@@ -136,3 +136,28 @@ Individual `Makefile` targets are also available: `make fetch`, `make all`, `mak
 | `Orbit 06B, 07C/D, 11` (MET drag & full ISS 6-DoF) | NESC SIM B | **12.3–38.3 m** ECI (`≤ 0.1324°`) | `119–159 ms` (`181k–242k× RT`) |
 
 Full tables for all 37 cases and HIL/JAX benchmarks are in [results/validation_report.md](results/validation_report.md). SimuPy-Flight-style per-case comparison plots (all 37 cases, 422 plots, gitignored) are generated locally via `make simupy-plots` (into `results/plots/simupy_style/README.md`) and uploaded in CI under the `rumoca-6dof-artifacts` artifact. The complete 16-item catalog of NASA NESC documentation mistakes, mismatches, and archive defects is in [docs/nesc_errata.md](docs/nesc_errata.md).
+
+---
+
+## License
+
+Original code in this repository is licensed under the [MIT License](LICENSE).
+
+Third-party files under [`third_party/simupy_flight/`](third_party/simupy_flight/NOTICE.md) remain subject to their original license (NASA Open Source Agreement Version 1.3, [`third_party/simupy_flight/LICENSE`](third_party/simupy_flight/LICENSE)).
+
+---
+
+## Citation
+
+If you use this repository in your work, please cite it as:
+
+```bibtex
+@software{chen2026rumoca6dof,
+  author  = {Chen, ZuoRen},
+  title   = {Rumoca 6-DoF Rocket and Spacecraft Simulator -- NASA NESC Check-Case Validation},
+  year    = {2026},
+  url     = {https://github.com/zuorenchen/rumoca-6dof-rocket-check-case}
+}
+```
+
+Check-case specifications and reference data are from NASA/TM-2015-218675 (*Further Development of Verification Examples for Six-Degree-of-Freedom Flight Simulation*, NASA Engineering and Safety Center, 2015).

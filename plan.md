@@ -9,28 +9,32 @@
 
 ## Next Steps (Medium Priority)
 
-### 1. Closed-Loop TVC & Optimal Ascent Guidance (CasADi NMPC / LQR)
+### 1. Two-Stage Rocket Ascent-to-Orbit Continuation Simulation
+- Add a separate simulation extending the `Atmos 17` two-stage rocket past `t = 200 s` (beyond the NESC check-case cutoff) to verify the rocket actually achieves and sustains an Earth orbit (checking perigee/apogee altitude, eccentricity, specific orbital energy, and long-horizon stability).
+- Ground-truth validation is not required — goal is to verify end-to-end launch-to-orbit simulation capability in `RocketPlant6DOF`.
+
+### 2. Closed-Loop TVC & Optimal Ascent Guidance (CasADi NMPC / LQR)
 - Map physical nozzle-gimbal angles `(δ_pitch, δ_yaw)` to body force/moment (`F_ctrl_bx..bz`, `M_ctrl_bx..bz`) with zero extra states (plus optional 1st-order actuator lag for robustness studies).
 - Use `build/casadi/RocketPlant6DOF_casadi.py` (`use_smooth_aero = 1.0`) and its symbolic Jacobians (`∂f/∂x`, `∂f/∂u`) to solve an optimal gravity-turn / orbit-insertion trajectory and track it in closed loop.
 
-### 2. 13-State Error-State MEKF Navigation Filter
+### 3. 13-State Error-State MEKF Navigation Filter
 - Pair the compiled CasADi/JAX state & input Jacobians with simulated strapdown IMU and GNSS measurements.
 - Validate filter convergence across max-Q and the discrete `4.623662 m` staging CM kinematic handoff.
 
-### 3. Real-Time HIL Loop (C99 / `rust-fixed-ode` / FMI)
+### 4. Real-Time HIL Loop (C99 / `rust-fixed-ode` / FMI)
 - Wrap the `~767 ns` C99 RHS (or Rumoca's `rust-fixed-ode` / `fmi2` / `fmi3` export) in a paced `1 kHz` real-time loop with UDP/MAVLink/serial I/O to a flight controller, including sensor/actuator delay sweeps.
 
-### 4. Vectorized RL / ML Training Environment (JAX)
+### 5. Vectorized RL / ML Training Environment (JAX)
 - Wrap `build/jax/RocketPlant6DOF_jax.py` (`1.370 × 10⁵ env-steps/s` CPU, GPU-ready) into a batched `Gymnasium`/JAX environment with wind-shear, mass, and `Isp` domain randomization.
 
-### 5. Toggleable High-Fidelity Rocket Extensions (CI-Protected)
+### 6. Toggleable High-Fidelity Rocket Extensions (CI-Protected)
 - Add toggleable propellant sloshing pendulum modes, flexible structural bending modes, and throttleable booster-landing retropropulsion while keeping Case 17 locked under `9 ft` in CI.
 
 ---
 
 ## Very Low Priority
 
-### 6. F-16 Atmospheric Check-Cases (`Atmos 11` – `Atmos 16`)
+### 7. F-16 Atmospheric Check-Cases (`Atmos 11` – `Atmos 16`)
 - Port F-16 multi-dimensional aerodynamic/propulsion lookup tables (`F16_aero.dml`, `F16_prop.dml`) and trim solver.
 - Validate subsonic/supersonic trim (`Atmos 11`, `12`), maneuvering flight (`Atmos 13.1–13.4`), North Pole circumnavigation (`Atmos 15`), and Equator/IDL crossing (`Atmos 16`).
 
