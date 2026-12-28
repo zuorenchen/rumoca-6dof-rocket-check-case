@@ -16,6 +16,7 @@ PLANT_PREFIXES: dict[str, str] = {
     "sphere": "RocketSim_Plant_PassiveSphere6DOF",
     "brick": "RocketSim_Plant_PassiveBrick6DOF",
     "orbital": "RocketSim_Plant_OrbitalSpacecraft6DOF",
+    "rocketpy": "RocketSim_Plant_RocketPyPlant6DOF",
 }
 
 
@@ -77,7 +78,7 @@ class CPlant:
 
     @classmethod
     def from_build(cls, short: str, build_dir: Path | None = None) -> CPlant:
-        """Load a compiled plant by short name ('rocket', 'sphere', 'brick', 'orbital')."""
+        """Load a compiled plant by short name ('rocket', 'sphere', 'brick', 'orbital', 'rocketpy')."""
         bdir = DEFAULT_BUILD_DIR if build_dir is None else Path(build_dir)
         prefix = PLANT_PREFIXES[short]
         return cls(bdir / f"lib{short}_plant.so", bdir / f"c_{short}" / f"{prefix}_ode.h")

@@ -17,12 +17,15 @@ PLANTS = [
     ("RocketSim/Plant/PassiveSphere6DOF.mo", "RocketSim.Plant.PassiveSphere6DOF", "sphere"),
     ("RocketSim/Plant/PassiveBrick6DOF.mo", "RocketSim.Plant.PassiveBrick6DOF", "brick"),
     ("RocketSim/Plant/OrbitalSpacecraft6DOF.mo", "RocketSim.Plant.OrbitalSpacecraft6DOF", "orbital"),
+    ("RocketSim/Plant/RocketPyPlant6DOF.mo", "RocketSim.Plant.RocketPyPlant6DOF", "rocketpy"),
 ]
 
 
-def build_all() -> None:
+def build_all(only: set[str] | None = None) -> None:
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     for rel_mo, qname, short in PLANTS:
+        if only and short not in only:
+            continue
         mo_path = MODELICA_ROOT / rel_mo
         short_name = qname.split(".")[-1]
         print(f"[rumoca] Compiling {qname}")
@@ -64,4 +67,9 @@ def build_all() -> None:
 
 
 if __name__ == "__main__":
-    build_all()
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--only", nargs="*", help="Optional subset of short plant names to compile")
+    args = parser.parse_args()
+    build_all(set(args.only) if args.only else None)

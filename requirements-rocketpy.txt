@@ -1,0 +1,2 @@
+rocketpy>=1.14.0
+netCDF4>=1.6.4

@@ -2,7 +2,7 @@ CC := gcc
 CFLAGS := -O3 -std=c99 -Wall -Wextra -Ibuild/c_rocket -Icontroller
 LDFLAGS := -lm
 
-.PHONY: all fetch plants c_runner sim ascent-orbit validate simupy-plots test benchmark secret-check pipeline clean
+.PHONY: all fetch plants c_runner sim ascent-orbit validate simupy-plots rocketpy-fetch rocketpy-validate test benchmark secret-check pipeline clean
 
 all: plants c_runner
 
@@ -30,6 +30,12 @@ validate:
 
 simupy-plots:
 	python3 python/simupy_plots.py
+
+rocketpy-fetch:
+	python3 rocketpy_bridge/fetch_examples.py
+
+rocketpy-validate:
+	python3 rocketpy_bridge/validate_examples.py
 
 test:
 	pytest -v

@@ -37,6 +37,7 @@ def _load_mod(path: Path, name: str):
         ("RocketSim/Plant/PassiveSphere6DOF.mo", "RocketSim.Plant.PassiveSphere6DOF", 13),
         ("RocketSim/Plant/PassiveBrick6DOF.mo", "RocketSim.Plant.PassiveBrick6DOF", 13),
         ("RocketSim/Plant/OrbitalSpacecraft6DOF.mo", "RocketSim.Plant.OrbitalSpacecraft6DOF", 13),
+        ("RocketSim/Plant/RocketPyPlant6DOF.mo", "RocketSim.Plant.RocketPyPlant6DOF", 13),
     ],
 )
 def test_minimal_states_and_all_targets_compile(rel_mo: str, qname: str, expected_n_states: int) -> None:
@@ -53,6 +54,7 @@ def test_minimal_states_and_all_targets_compile(rel_mo: str, qname: str, expecte
         "PassiveSphere6DOF": "sphere",
         "PassiveBrick6DOF": "brick",
         "OrbitalSpacecraft6DOF": "orbital",
+        "RocketPyPlant6DOF": "rocketpy",
     }[qname.split(".")[-1]]
     hdr = (BUILD_DIR / f"c_{short}" / f"{qname.replace('.', '_')}_ode.h").read_text()
     assert f"DERIVATIVE_LEN = {expected_n_states}" in hdr
@@ -155,4 +157,36 @@ def test_orbital_casadi_and_jax_ad() -> None:
     out = jax.jit(jax.vmap(lambda x: jx_mod.rhs(60.0, x, uj, pj)))(jnp.tile(xj, (4, 1)))
     assert out.shape == (4, 13) and bool(jnp.all(jnp.isfinite(out)))
     jac = jax.jit(jax.jacfwd(lambda x: jx_mod.rhs(60.0, x, uj, pj)))(xj)
+    assert jac.shape == (13, 13) and bool(jnp.all(jnp.isfinite(jac)))
+
+
+def test_rocketpy_plant_casadi_and_jax_ad() -> None:
+    ca_mod = _load_mod(BUILD_DIR / "casadi" / "RocketPyPlant6DOF_casadi.py", "rocketpy_ca")
+    jx_mod = _load_mod(BUILD_DIR / "jax" / "RocketPyPlant6DOF_jax.py", "rocketpy_jax")
+    assert int(ca_mod.rhs.size1_in(2)) == 7
+    assert jx_mod.N_U == 7
+
+    p_val = np.array(ca_mod.DEFAULT_P, dtype=float)
+    r0, v0, q0, w0 = build_eci_ic(40.0, -8.0, 3000.0, (20.0, 10.0, -300.0), (0.0, 84.0, 133.0), (0.5, -0.1, 0.05))
+    x_val = np.concatenate([r0, v0, q0, w0])
+    u_val = np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+
+    t_sym = ca.MX.sym("t")
+    x_sym = ca.MX.sym("x", 13)
+    u_sym = ca.MX.sym("u", 7)
+    p_sym = ca.MX.sym("p", len(p_val))
+    xdot = ca_mod.rhs(t_sym, x_sym, u_sym, p_sym)
+    Jx = np.array(ca.Function("Jx_rp", [t_sym, x_sym, u_sym, p_sym], [ca.jacobian(xdot, x_sym)])(1.0, x_val, u_val, p_val))
+    Ju = np.array(ca.Function("Ju_rp", [t_sym, x_sym, u_sym, p_sym], [ca.jacobian(xdot, u_sym)])(1.0, x_val, u_val, p_val))
+    assert Jx.shape == (13, 13) and np.all(np.isfinite(Jx))
+    assert Ju.shape == (13, 7) and np.all(np.isfinite(Ju))
+    assert np.linalg.norm(Ju[:, 1:4]) > 0.0  # F_aero_ext_bx..bz sensitivity
+    assert np.linalg.norm(Ju[:, 4:7]) > 0.0  # M_aero_ext_bx..bz sensitivity
+
+    xj = jnp.array(x_val, dtype=jnp.float64)
+    uj = jnp.array(u_val, dtype=jnp.float64)
+    pj = jnp.array(p_val, dtype=jnp.float64)
+    out = jax.jit(jax.vmap(lambda x: jx_mod.rhs(1.0, x, uj, pj)))(jnp.tile(xj, (4, 1)))
+    assert out.shape == (4, 13) and bool(jnp.all(jnp.isfinite(out)))
+    jac = jax.jit(jax.jacfwd(lambda x: jx_mod.rhs(1.0, x, uj, pj)))(xj)
     assert jac.shape == (13, 13) and bool(jnp.all(jnp.isfinite(jac)))

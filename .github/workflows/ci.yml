@@ -48,19 +48,23 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements.txt
+          cache-dependency-path: |
+            requirements.txt
+            requirements-rocketpy.txt
 
       - name: Install Python dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt -r requirements-rocketpy.txt
 
-      - name: Cache NASA NESC 2015 reference data
+      - name: Cache NASA NESC 2015 & RocketPy flight reference data
         uses: actions/cache@v4
         with:
           path: reference
-          key: nesc-2015-ref-v2
+          key: nesc-ref-v3
 
-      - name: Fetch NESC reference data
-        run: make fetch
+      - name: Fetch NESC and RocketPy reference data
+        run: |
+          make fetch
+          make rocketpy-fetch
 
       - name: Compile Modelica plants and C99 runner
         run: make all
@@ -77,6 +81,9 @@ jobs:
       - name: Run two-stage rocket ascent-to-orbit simulation
         run: python3 python/run_ascent_to_orbit.py
 
+      - name: Validate RocketPy real-flight ascents
+        run: make rocketpy-validate
+
       - name: Run pytest suite
         run: pytest -v --junitxml=results/junit.xml
 
@@ -91,7 +98,9 @@ jobs:
           retention-days: 14
           path: |
             results/plots/
+            results/rocketpy_validation_report.md
             results/junit.xml
             build/c_rocket/
+            build/c_rocketpy/
             build/casadi/
             build/jax/
