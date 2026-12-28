@@ -171,7 +171,7 @@ end ProbeOrbEnv;
     assert 700.0 < met[0] < 1300.0 and 1e-13 < met[1] < 1e-10
     assert met_hi[1] == 0.0  # > 2500 km cutoff for escape orbit 06D
 
-    # Verify against fetched NASA NESC SIM B row 0 (RNP < 0.3 m, 8x8 gravity < 1e-8 m/s^2)
+    # Verify against fetched NASA NESC SIM B row 0 (RNP < 0.02 m, 8x8 gravity < 1e-8 m/s^2)
     orb02_csv = REPO_ROOT / "reference" / "data" / "Orbit_02" / "Orbit_02_Propagation" / "Orbit_02_sim_B.csv"
     orb03b_csv = REPO_ROOT / "reference" / "data" / "Orbit_03B" / "Orbit_03B_Gravity" / "Orbit_03b_sim_B.csv"
     with orb02_csv.open() as fp:
@@ -180,7 +180,7 @@ end ProbeOrbEnv;
         r03b = next(csv.DictReader(fp))
     r_ecef_ref = np.array([float(r02["gePosition_m_X"]), float(r02["gePosition_m_Y"]), float(r02["gePosition_m_Z"])])
     g8_ref = np.array([float(r03b["eiGravitation_m_s2_X"]), float(r03b["eiGravitation_m_s2_Y"]), float(r03b["eiGravitation_m_s2_Z"])])
-    assert float(np.linalg.norm(r_ecef - r_ecef_ref)) < 0.3
+    assert float(np.linalg.norm(r_ecef - r_ecef_ref)) < 0.02
     assert float(np.linalg.norm(g8 - g8_ref)) < 1.0e-8
 
     # Verify I_mat * solveSymmetric3x3(I_mat, tau) == tau and tau . r0 == 0

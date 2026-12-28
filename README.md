@@ -23,7 +23,7 @@ modelica/RocketSim/
     GravityJ2.mo                  Closed-form ECI J2 & inverse-square 1/r² gravitation
     Geodesy.mo                    ECI↔ECEF (custom spin rate), Bowring ellipsoid (custom 1/f), & spherical LLA
     USStandardAtmosphere1976.mo   7-layer analytic US76 + NESC 86 km cutoff & AD-safe Mach helper
-    EarthOrientation.mo           IAU-76 precession, top-18 IAU-80 nutation, IAU-82 GMST, & IAU-94 GAST
+    EarthOrientation.mo           IAU-76 precession, full 106-term IAU-80 nutation, & IAU-82 GMST/GAST
     GravityHarmonics.mo           GEM-T1 4×4/8×8 Cunningham harmonics & gravity-gradient torque
     ThirdBodyEphemeris.mo         Analytic Sun + 16-term ELP-2000 Moon ephemeris & 3rd-body perturbation
     ThermosphereMET.mo            Jacchia 1970 / NASA CR-179359 MET (10-pt GL quadrature, 2500 km cutoff)
@@ -134,8 +134,8 @@ Individual `Makefile` targets are also available: `make fetch`, `make all`, `mak
 | **`Ascent-to-Orbit`** (`RocketPlant6DOF`, 8 h / 3.20 orbits) | Conservation (`make ascent-orbit`) | **6.45e-13** rel J2 `E`, **2.92e-13** rel `\|h\|` | `925.4 ms` (`31,123× RT`) |
 | `Orbit 02–04, 06A/C, 07A/B, 08–10` (2-body, 4×4, 8×8, 3B, pulses, GG) | NESC SIM B | **0.000–0.090 m** ECI (`0.0000–0.0001°`) | `110–133 ms` (`217k–262k× RT`) |
 | `Orbit 05A–C` (MET min / mean / max solar) | NESC SIM B | **0.001 m** ECI, **0.80–1.13%** med ρ | `117–120 ms` (`241k–246k× RT`) |
-| `Orbit 06D` (escape pulse to `105,600 km`) | NESC SIM B | **1.469 m** ECI, **3.631 m** ECEF | `54.4 ms` (`528,988× RT`) |
-| `Orbit 06B, 07C/D, 11` (MET drag & full ISS 6-DoF) | NESC SIM B | **12.3–38.3 m** ECI (`≤ 0.1324°`) | `119–159 ms` (`181k–242k× RT`) |
+| `Orbit 06D` (escape pulse to `105,600 km`) | NESC SIM B | **1.469 m** ECI, **1.548 m** ECEF | `59.2 ms` (`486,782× RT`) |
+| `Orbit 06B, 07C/D, 11` (MET drag & full ISS 6-DoF) | NESC SIM B | **12.3–38.3 m** ECI (`≤ 0.1232°`) | `126–149 ms` (`194k–229k× RT`) |
 
 Full tables for all 37 cases and HIL/JAX benchmarks are in [results/validation_report.md](results/validation_report.md). SimuPy-Flight-style per-case comparison plots (all 37 cases, 422 plots, gitignored) are generated locally via `make simupy-plots` (into `results/plots/simupy_style/README.md`) and uploaded in CI under the `rumoca-6dof-artifacts` artifact. The complete 16-item catalog of NASA NESC documentation mistakes, mismatches, and archive defects is in [docs/nesc_errata.md](docs/nesc_errata.md).
 
