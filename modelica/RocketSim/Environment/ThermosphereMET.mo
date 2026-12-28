@@ -112,7 +112,29 @@ package ThermosphereMET "Marshall Engineering Thermosphere (Jacchia 1970 / NASA 
     T := if z_km <= 125.0 then tempLower(z_km, Tx) else tempUpper(z_km, Tx, Tinf);
   end tempProfile;
 
-  function exosphericTemp "MET exospheric temperature Tinf [K] (solar, diurnal, geomagnetic, semiannual)"
+  function dayOfYearFromJD "Gregorian integer day of year DD (1..366) from UTC Julian Date (Fliegel-Van Flandern)"
+    input Real jd_utc;
+    output Real dd;
+  protected
+    Real jdn;
+    Real l; Real n; Real i; Real j;
+    Real y; Real y1; Real jdn_jan1;
+  algorithm
+    jdn := floor(jd_utc + 0.5);
+    l := jdn + 68569.0;
+    n := floor(4.0 * l / 146097.0);
+    l := l - floor((146097.0 * n + 3.0) / 4.0);
+    i := floor(4000.0 * (l + 1.0) / 1461001.0);
+    l := l - floor(1461.0 * i / 4.0) + 31.0;
+    j := floor(80.0 * l / 2447.0);
+    l := floor(j / 11.0);
+    y := 100.0 * (n - 49.0) + i + l;
+    y1 := y + 4799.0;
+    jdn_jan1 := 1.0 + 306.0 + 365.0 * y1 + floor(y1 / 4.0) - floor(y1 / 100.0) + floor(y1 / 400.0) - 32045.0;
+    dd := jdn - jdn_jan1 + 1.0;
+  end dayOfYearFromJD;
+
+  function exosphericTemp "MET exospheric temperature Tinf [K] (NASA CR-179359 / Jacchia 1970)"
     input Real lat_rad;
     input Real lon_rad;
     input Real gast_rad;
@@ -131,7 +153,7 @@ package ThermosphereMET "Marshall Engineering Thermosphere (Jacchia 1970 / NASA 
     Real sin_th_m; Real cos_eta_m; Real cos3_half_tau;
     Real T_diurnal;
     Real dTg;
-    Real yr_days; Real phi; Real tau_sa; Real dTs;
+    Real dd; Real phi; Real tau_sa; Real dTs;
   algorithm
     Tc := 383.0 + 3.32 * f107_bar + 1.8 * (f107 - f107_bar);
     beta := -37.0 * Constants.deg2rad;
@@ -148,11 +170,13 @@ package ThermosphereMET "Marshall Engineering Thermosphere (Jacchia 1970 / NASA 
     cos3_half_tau := (0.5 * (1.0 + cos(tau)) + 1.0e-30) ^ 1.5;
     T_diurnal := Tc * (1.0 + 0.31 * (sin_th_m + (cos_eta_m - sin_th_m) * cos3_half_tau));
     dTg := ap + 100.0 * (1.0 - exp(-0.08 * ap));
-    yr_days := (jd_utc - 2436204.5) / 365.2422;
-    phi := yr_days - floor(yr_days);
-    tau_sa := phi + 0.09544 * ((0.5 + 0.5 * sin(2.0 * Constants.pi * phi + 6.035)) ^ 1.65 - 0.5);
-    dTs := 2.41 + f107_bar * (0.349 + 0.206 * sin(2.0 * Constants.pi * tau_sa + 3.953))
-      * sin(4.0 * Constants.pi * tau_sa + 4.259);
+    // Exact NASA CR-179359 MET (Jacchia 1970) TINF semiannual variation:
+    // DY = DD / 365.2422 (integer day-of-year from TME), E1..E12 from TINF
+    dd := dayOfYearFromJD(jd_utc);
+    phi := dd / 365.2422;
+    tau_sa := phi + 0.1145 * ((0.5 + 0.5 * sin(2.0 * Constants.pi * phi + 5.9742620)) ^ 2.16 - 0.5);
+    dTs := 2.41 + f107_bar * (0.349 + 0.206 * sin(2.0 * Constants.pi * tau_sa + 3.9531708))
+      * sin(4.0 * Constants.pi * tau_sa + 4.3214352);
     Tinf := T_diurnal + dTg + dTs;
   end exosphericTemp;
 
