@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+
 import numpy as np
 
 RE_WGS84 = 6378137.0
@@ -11,6 +12,8 @@ F_WGS84 = 1.0 / INV_F
 E2 = F_WGS84 * (2.0 - F_WGS84)
 OMEGA_E = 7.292115e-5
 R_SPHERE = 6371007.1809
+MU_WGS84 = 3.986004418e14
+J2_WGS84 = 1.082629821313305e-3  # exact -sqrt(5) * C20_bar from Constants.mo
 FT2M = 0.3048
 LBF2N = 4.4482216152605
 SLUG2KG = LBF2N / FT2M

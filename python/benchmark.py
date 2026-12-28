@@ -12,7 +12,6 @@ from pathlib import Path
 import jax
 import jax.numpy as jnp
 import numpy as np
-
 from ic_builder import build_eci_ic
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -138,7 +137,7 @@ def main() -> None:
             f"throughput={jres['env_steps_per_s']:.3e} env-steps/s "
             f"({jres['agg_rtf']:.1f}x realtime, finite={bool(jres['finite'])})"
         )
-    except Exception as e:
+    except (ImportError, RuntimeError, ValueError, OSError) as e:
         jerr = str(e)
         print(f"  JAX benchmark error: {jerr}")
 

@@ -9,7 +9,7 @@ Minimal-state 6-DoF rocket & spacecraft simulator written in Modelica for [Rumoc
 - **Orbital (`Orbit 02–11`, all 26 cases over 8 hr):** **0.000–0.090 m** ECI on drag-free/pulse cases, **1.47 m** on `105,600 km` escape (`06D`), **0.80–1.13%** median MET density (`05A–C`), and **12.3–38.3 m** on MET drag cases (`06B, 07C/D, 11`), running in **54–159 ms** per 8 h orbit (**181k–529k× realtime**).
 - **Realtime HIL (C99):** `767.0 ns` per RHS call, `319.4 ms` per 200 s flight (**626× realtime** at `dt = 2 ms`).
 - **ML/RL throughput (JAX CPU `vmap + jit`):** **1.370 × 10⁵ env-steps/s** (**1,370.2× realtime** at `batch = 1024`).
-- **AD Jacobians / Differentiable (EKF / NMPC / RL ready):** Exact **CasADi symbolic** (`∂f/∂x`, `∂f/∂u`) and **JAX forward-mode** (`jax.jit(jax.jacfwd(...))`) automatic-differentiation Jacobians verified finite on both `RocketPlant6DOF` (`14×14`, `14×9`) and `OrbitalSpacecraft6DOF` (`13×13`, `13×6`), with zero algebraic loops across `c-ode`, `casadi-ode`, `jax-ode`, and `rust-fixed-ode` (**48/48** pytest passing).
+- **AD Jacobians / Differentiable (EKF / NMPC / RL ready):** Exact **CasADi symbolic** (`∂f/∂x`, `∂f/∂u`) and **JAX forward-mode** (`jax.jit(jax.jacfwd(...))`) automatic-differentiation Jacobians verified finite on both `RocketPlant6DOF` (`14×14`, `14×9`) and `OrbitalSpacecraft6DOF` (`13×13`, `13×6`), with zero algebraic loops across `c-ode`, `casadi-ode`, `jax-ode`, and `rust-fixed-ode` (**53/53** pytest passing).
 
 ---
 
@@ -112,7 +112,7 @@ All CasADi symbolic and JAX `jit`/`vmap`/`jacfwd` checks are enforced in [tests/
 pip install -r requirements.txt
 
 # 2. Run the full local pipeline end-to-end:
-#    fetch -> build plants & C99 runner -> simulate -> validate/plot -> pytest -> benchmark
+#    fetch -> build plants & C99 runner -> simulate -> ascent-orbit -> validate/plots -> pytest -> benchmark
 make pipeline
 ```
 
@@ -131,6 +131,7 @@ Individual `Makefile` targets are also available: `make fetch`, `make all`, `mak
 | `Atmos 01–08` (dragless, damped brick, sphere `1/r²`, wind/shear) | NESC SIM 04 | **0.000 ft** (`≤ 0.0046°`) | `5.8–135.3 ms` (`222–5,210× RT`) |
 | `Atmos 09–10` (eastward & northward cannonball) | NESC SIM 04 | **0.006 ft** (`0.0000°`) | `9.6–10.0 ms` (`2,995–3,112× RT`) |
 | **`Atmos 17`** (two-stage rocket, Py DOP853 / C99 RK4) | NESC SIM 04 | **8.095 / 9.019 ft** *(SIM 05: 21.802 ft)* | `532.3 ms` / `319.4 ms` (`376×` / `626× RT`) |
+| **`Ascent-to-Orbit`** (`RocketPlant6DOF`, 8 h / 3.20 orbits) | Conservation (`make ascent-orbit`) | **6.45e-13** rel J2 `E`, **2.92e-13** rel `\|h\|` | `925.4 ms` (`31,123× RT`) |
 | `Orbit 02–04, 06A/C, 07A/B, 08–10` (2-body, 4×4, 8×8, 3B, pulses, GG) | NESC SIM B | **0.000–0.090 m** ECI (`0.0000–0.0001°`) | `110–133 ms` (`217k–262k× RT`) |
 | `Orbit 05A–C` (MET min / mean / max solar) | NESC SIM B | **0.001 m** ECI, **0.80–1.13%** med ρ | `117–120 ms` (`241k–246k× RT`) |
 | `Orbit 06D` (escape pulse to `105,600 km`) | NESC SIM B | **1.469 m** ECI, **3.631 m** ECEF | `54.4 ms` (`528,988× RT`) |

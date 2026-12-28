@@ -4,10 +4,19 @@ from __future__ import annotations
 
 import ctypes
 import re
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Mapping
 
 import numpy as np
+
+DEFAULT_BUILD_DIR = Path(__file__).resolve().parent.parent / "build"
+
+PLANT_PREFIXES: dict[str, str] = {
+    "rocket": "RocketSim_Plant_RocketPlant6DOF",
+    "sphere": "RocketSim_Plant_PassiveSphere6DOF",
+    "brick": "RocketSim_Plant_PassiveBrick6DOF",
+    "orbital": "RocketSim_Plant_OrbitalSpacecraft6DOF",
+}
 
 
 def _parse_header(header_path: Path) -> tuple[str, int, int, int]:
@@ -26,9 +35,11 @@ def _parse_header(header_path: Path) -> tuple[str, int, int, int]:
 class CPlant:
     """Thin ctypes handle around a compiled Rumoca `c-ode` shared library."""
 
-    def __init__(self, so_path: Path, header_path: Path) -> None:
-        self.prefix, self.y_len, self.p_len, self.n_state = _parse_header(header_path)
-        self.lib = ctypes.CDLL(str(so_path))
+    def __init__(self, so_path: Path | str, header_path: Path | str) -> None:
+        so_p = Path(so_path)
+        hdr_p = Path(header_path)
+        self.prefix, self.y_len, self.p_len, self.n_state = _parse_header(hdr_p)
+        self.lib = ctypes.CDLL(str(so_p))
 
         dptr = ctypes.POINTER(ctypes.c_double)
         self._init_params = getattr(self.lib, f"{self.prefix}_init_params")
@@ -63,6 +74,13 @@ class CPlant:
         self._y_ptr = self._y_buf.ctypes.data_as(dptr)
         self._dx_ptr = self._dx_buf.ctypes.data_as(dptr)
         self._dptr = dptr
+
+    @classmethod
+    def from_build(cls, short: str, build_dir: Path | None = None) -> CPlant:
+        """Load a compiled plant by short name ('rocket', 'sphere', 'brick', 'orbital')."""
+        bdir = DEFAULT_BUILD_DIR if build_dir is None else Path(build_dir)
+        prefix = PLANT_PREFIXES[short]
+        return cls(bdir / f"lib{short}_plant.so", bdir / f"c_{short}" / f"{prefix}_ode.h")
 
     def y_slot(self, name: str) -> int:
         idx = int(self._y_slot(name.encode("ascii")))

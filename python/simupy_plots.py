@@ -27,21 +27,12 @@ DEFAULT_OUTPUT_DIR = RESULTS_DIR / "plots" / "simupy_style"
 
 sys.path.insert(0, str(REPO_ROOT / "python"))
 
-from compare import ORBITAL_CASE_IDS, _is_corrupted_orbital_ref, load_csv  # noqa: E402
-
-ATMOS_CASE_IDS = [
-    "Atmos_01",
-    "Atmos_02",
-    "Atmos_03",
-    "Atmos_04",
-    "Atmos_05",
-    "Atmos_06",
-    "Atmos_07",
-    "Atmos_08",
-    "Atmos_09",
-    "Atmos_10",
-    "Atmos_17",
-]
+from compare import (
+    ATMOS_CASE_IDS,
+    ORBITAL_CASE_IDS,
+    _is_corrupted_orbital_ref,
+    load_csv,
+)
 
 # Exact Planet output indices from nasa/simupy-flight simupy_flight/__init__.py
 PLANET_INDICES: dict[str, int] = {
@@ -118,47 +109,38 @@ def _ensure_fallback_stubs() -> None:
     Avoids installing simupy-flight directly (its setup.py pins numpy<2, which
     conflicts with numpy>=2.0 / jax / rumoca in this environment).
     """
-    if "simupy" not in sys.modules:
-        try:
-            import simupy  # type: ignore # noqa: F401
-        except ImportError:
-            simupy_mod = types.ModuleType("simupy")
-            bd_mod = types.ModuleType("simupy.block_diagram")
-            bd_mod.DEFAULT_INTEGRATOR_OPTIONS = {}
-            bd_mod.SimulationResult = types.SimpleNamespace
-            utils_mod = types.ModuleType("simupy.utils")
-            utils_mod.isclose = None
-            simupy_mod.block_diagram = bd_mod
-            simupy_mod.utils = utils_mod
-            sys.modules["simupy"] = simupy_mod
-            sys.modules["simupy.block_diagram"] = bd_mod
-            sys.modules["simupy.utils"] = utils_mod
+    if "simupy" not in sys.modules and importlib.util.find_spec("simupy") is None:
+        simupy_mod = types.ModuleType("simupy")
+        bd_mod = types.ModuleType("simupy.block_diagram")
+        bd_mod.DEFAULT_INTEGRATOR_OPTIONS = {}
+        bd_mod.SimulationResult = types.SimpleNamespace
+        utils_mod = types.ModuleType("simupy.utils")
+        utils_mod.isclose = None
+        simupy_mod.block_diagram = bd_mod
+        simupy_mod.utils = utils_mod
+        sys.modules["simupy"] = simupy_mod
+        sys.modules["simupy.block_diagram"] = bd_mod
+        sys.modules["simupy.utils"] = utils_mod
 
-    if "simupy_flight" not in sys.modules:
-        try:
-            import simupy_flight  # type: ignore # noqa: F401
-        except ImportError:
-            sf_mod = types.ModuleType("simupy_flight")
-            sf_mod.Planet = type("Planet", (), PLANET_INDICES)
-            sf_mod.Vehicle = object
-            sys.modules["simupy_flight"] = sf_mod
+    if "simupy_flight" not in sys.modules and importlib.util.find_spec("simupy_flight") is None:
+        sf_mod = types.ModuleType("simupy_flight")
+        sf_mod.Planet = type("Planet", (), PLANET_INDICES)
+        sf_mod.Vehicle = object
+        sys.modules["simupy_flight"] = sf_mod
 
-    if "pandas" not in sys.modules:
-        try:
-            import pandas  # type: ignore # noqa: F401
-        except ImportError:
-            pd_mod = types.ModuleType("pandas")
+    if "pandas" not in sys.modules and importlib.util.find_spec("pandas") is None:
+        pd_mod = types.ModuleType("pandas")
 
-            def _read_csv(fname: str | Path, index_col: int = 0) -> _CsvFrame:
-                data = load_csv(Path(fname))
-                keys = list(data.keys())
-                idx_key = keys[index_col]
-                idx = data.pop(idx_key)
-                return _CsvFrame(idx, data)
+        def _read_csv(fname: str | Path, index_col: int = 0) -> _CsvFrame:
+            data = load_csv(Path(fname))
+            keys = list(data.keys())
+            idx_key = keys[index_col]
+            idx = data.pop(idx_key)
+            return _CsvFrame(idx, data)
 
-            pd_mod.read_csv = _read_csv
-            pd_mod.DataFrame = _CsvFrame
-            sys.modules["pandas"] = pd_mod
+        pd_mod.read_csv = _read_csv
+        pd_mod.DataFrame = _CsvFrame
+        sys.modules["pandas"] = pd_mod
 
 
 def load_simupy_helper() -> types.ModuleType:
@@ -473,11 +455,15 @@ def _write_gallery_index(
     lines = [
         "# SimuPy-Flight-Style NESC Comparison Plots",
         "",
-        "Generated directly with NASA's unmodified [`nesc_testcase_helper.py`](../../../third_party/simupy_flight/nesc_testcase_helper.py) "
-        "(from [nasa/simupy-flight](https://github.com/nasa/simupy-flight), NOSA-1.3; see [`NOTICE.md`](../../../third_party/simupy_flight/NOTICE.md)).",
+        (
+            "Generated directly with NASA's unmodified [`nesc_testcase_helper.py`](../../../third_party/simupy_flight/nesc_testcase_helper.py) "
+            "(from [nasa/simupy-flight](https://github.com/nasa/simupy-flight), NOSA-1.3; see [`NOTICE.md`](../../../third_party/simupy_flight/NOTICE.md))."
+        ),
         "",
-        "Each panel matches the [SimuPy-Flight NESC gallery](https://nasa.github.io/simupy-flight/nesc_test_cases/index.html) format, "
-        "plotting **Rumoca** (dashed black) against the NASA NESC reference ensemble and the corresponding **Δ vs NESC ensemble average**.",
+        (
+            "Each panel matches the [SimuPy-Flight NESC gallery](https://nasa.github.io/simupy-flight/nesc_test_cases/index.html) format, "
+            "plotting **Rumoca** (dashed black) against the NASA NESC reference ensemble and the corresponding **Δ vs NESC ensemble average**."
+        ),
         "",
         "## Cases",
         "",

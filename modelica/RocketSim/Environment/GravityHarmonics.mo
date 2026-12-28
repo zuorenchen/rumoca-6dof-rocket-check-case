@@ -39,6 +39,8 @@ package GravityHarmonics "GEM-T1 4x4/8x8 spherical harmonic gravitation (Cunning
     g_eci := {inv_r3 * r_eci[1], inv_r3 * r_eci[2], inv_r3 * r_eci[3]};
   end accelInverseSquare;
 
+  // accelECEF4x4 and accelECEF8x8 are intentionally separate fixed-extent specializations
+  // (V[6,6]/W[6,6] vs V[10,10]/W[10,10] and constant loop bounds) for Rumoca 0.11.1 static codegen.
   function accelECEF4x4 "GEM-T1 4x4 gravitational acceleration in ECEF via Cunningham recursion [m/s^2]"
     input Real r_ecef[3];
     input Real mu_val;

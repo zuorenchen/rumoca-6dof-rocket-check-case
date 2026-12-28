@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import IntEnum
+from typing import Any
+
 import numpy as np
 
 
@@ -25,6 +27,12 @@ class ControlCmd:
 
 @dataclass
 class StagingController:
+    CMD_INPUT_NAMES = (
+        "stage1_cmd", "stage2_cmd", "staged_cmd",
+        "F_ctrl_bx", "F_ctrl_by", "F_ctrl_bz",
+        "M_ctrl_bx", "M_ctrl_by", "M_ctrl_bz",
+    )
+
     phase: FlightPhase = FlightPhase.S1_BURN
     t_bo1: float | None = None
     t_stage: float | None = None
@@ -34,6 +42,11 @@ class StagingController:
     s2_full_mass_kg: float = 99000.0
     s2_empty_mass_kg: float = 19000.0
     delta_xcg_stage_m: float = 9.421642 - 4.797980
+
+    @classmethod
+    def cmd_slots(cls, plant: Any) -> dict[str, int]:
+        """Look up parameter slots for all 9 external rocket control inputs."""
+        return {k: plant.p_slot(k) for k in cls.CMD_INPUT_NAMES}
 
     def command(self, t: float | None = None, x: np.ndarray | None = None) -> ControlCmd:
         """Return ideal delay-free command vector (wrench hook ready for active GNC/TVC)."""

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
@@ -17,6 +18,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 REF_DATA = REPO_ROOT / "reference" / "data"
 RESULTS_DIR = REPO_ROOT / "results"
 PLOTS_DIR = RESULTS_DIR / "plots"
+
+PASSIVE_CASE_IDS = [
+    "Atmos_01", "Atmos_02", "Atmos_03", "Atmos_04", "Atmos_05",
+    "Atmos_06", "Atmos_07", "Atmos_08", "Atmos_09", "Atmos_10",
+]
+ATMOS_CASE_IDS = [*PASSIVE_CASE_IDS, "Atmos_17"]
 
 
 def load_csv(path: Path) -> dict[str, np.ndarray]:
@@ -546,13 +553,7 @@ def main() -> None:
     parser.add_argument("--markdown-summary", default="", help="Append Markdown validation summary to this file.")
     args = parser.parse_args()
 
-    passive_res = [
-        compare_passive_case(c)
-        for c in [
-            "Atmos_01", "Atmos_02", "Atmos_03", "Atmos_04", "Atmos_05",
-            "Atmos_06", "Atmos_07", "Atmos_08", "Atmos_09", "Atmos_10",
-        ]
-    ]
+    passive_res = [compare_passive_case(c) for c in PASSIVE_CASE_IDS]
     c17 = compare_case17()
     orb_res = [compare_orbital_case(c) for c in ORBITAL_CASE_IDS if (RESULTS_DIR / f"{c.lower()}_rumoca.csv").exists()]
     timings = _load_timings()

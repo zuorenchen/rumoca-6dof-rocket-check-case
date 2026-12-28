@@ -8,7 +8,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "python"))
 
-import run_ascent_to_orbit as ato  # noqa: E402
+import run_ascent_to_orbit as ato
 
 
 def test_nominal_case17_continuation_reenters_earth() -> None:
@@ -35,7 +35,7 @@ def test_two_stage_rocket_achieves_and_sustains_orbit(tmp_path: Path) -> None:
     assert res["n_orbits"] >= 3.0
 
     # Long-horizon J2 energy, angular-momentum, and quaternion-norm conservation
-    assert res["rel_e_j2_drift"] < 1e-7
+    assert res["rel_e_j2_drift"] < 1e-10
     assert res["rel_h_drift"] < 1e-10
     assert res["max_q_err_orb"] < 1e-9
 

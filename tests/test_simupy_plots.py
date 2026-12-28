@@ -10,7 +10,7 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "python"))
 
-import simupy_plots  # noqa: E402
+import simupy_plots
 
 
 def test_load_simupy_helper_preserves_argv_and_exposes_api() -> None:

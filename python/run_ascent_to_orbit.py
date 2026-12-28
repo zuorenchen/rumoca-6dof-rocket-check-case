@@ -28,68 +28,55 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.integrate import solve_ivp
-
 from c_plant_wrapper import CPlant
+from ic_builder import J2_WGS84, MU_WGS84, RE_WGS84
+from run_sim import integrate_staged_rocket
+
 from controller import FlightPhase, StagingController
-from ic_builder import build_eci_ic
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-BUILD_DIR = REPO_ROOT / "build"
 RESULTS_DIR = REPO_ROOT / "results"
 PLOTS_DIR = RESULTS_DIR / "plots"
 
-# WGS-84 constants matching modelica/RocketSim/Constants.mo
-MU_EARTH = 3.986004418e14
-RE_EARTH = 6378137.0
-J2_EARTH = 1.08262668e-3
-
 
 def orbital_elements_j2(r: np.ndarray, v: np.ndarray) -> dict[str, float]:
-    """Compute osculating Keplerian elements and exact J2 specific mechanical energy."""
+    """Compute osculating Keplerian elements and exact WGS-84 J2 specific mechanical energy."""
     r = np.asarray(r, dtype=np.float64)
     v = np.asarray(v, dtype=np.float64)
     rmag = float(np.linalg.norm(r))
     vmag = float(np.linalg.norm(v))
     sin_lat = float(r[2]) / rmag
 
-    eps_2body = 0.5 * vmag * vmag - MU_EARTH / rmag
-    e_j2 = 0.5 * vmag * vmag - (MU_EARTH / rmag) * (
-        1.0 - 0.5 * J2_EARTH * (RE_EARTH / rmag) ** 2 * (3.0 * sin_lat * sin_lat - 1.0)
+    eps_2body = 0.5 * vmag * vmag - MU_WGS84 / rmag
+    e_j2 = 0.5 * vmag * vmag - (MU_WGS84 / rmag) * (
+        1.0 - 0.5 * J2_WGS84 * (RE_WGS84 / rmag) ** 2 * (3.0 * sin_lat * sin_lat - 1.0)
     )
-    a = -MU_EARTH / (2.0 * eps_2body) if abs(eps_2body) > 1e-12 else math.inf
+    a = -MU_WGS84 / (2.0 * eps_2body) if abs(eps_2body) > 1e-12 else math.inf
     h_vec = np.cross(r, v)
     h_mag = float(np.linalg.norm(h_vec))
-    e_vec = np.cross(v, h_vec) / MU_EARTH - r / rmag
+    e_vec = np.cross(v, h_vec) / MU_WGS84 - r / rmag
     ecc = float(np.linalg.norm(e_vec))
     rp = a * (1.0 - ecc)
     ra = a * (1.0 + ecc)
-    period_s = 2.0 * math.pi * math.sqrt(a**3 / MU_EARTH) if (a > 0.0 and ecc < 1.0) else math.nan
+    period_s = 2.0 * math.pi * math.sqrt(a**3 / MU_WGS84) if (a > 0.0 and ecc < 1.0) else math.nan
     inc_deg = math.degrees(math.acos(np.clip(h_vec[2] / max(h_mag, 1e-12), -1.0, 1.0)))
     fpa_deg = math.degrees(math.asin(np.clip(float(np.dot(r, v)) / max(rmag * vmag, 1e-12), -1.0, 1.0)))
 
     return {
         "r_mag_km": rmag / 1e3,
-        "alt_km": (rmag - RE_EARTH) / 1e3,
+        "alt_km": (rmag - RE_WGS84) / 1e3,
         "v_mag_mps": vmag,
         "eps_2body_j_kg": eps_2body,
         "E_j2_j_kg": e_j2,
         "a_km": a / 1e3,
         "ecc": ecc,
         "h_mag_m2_s": h_mag,
-        "hp_km": (rp - RE_EARTH) / 1e3,
-        "ha_km": (ra - RE_EARTH) / 1e3,
+        "hp_km": (rp - RE_WGS84) / 1e3,
+        "ha_km": (ra - RE_WGS84) / 1e3,
         "period_s": period_s,
         "inc_deg": inc_deg,
         "fpa_deg": fpa_deg,
     }
-
-
-def _load_rocket_plant() -> CPlant:
-    return CPlant(
-        BUILD_DIR / "librocket_plant.so",
-        BUILD_DIR / "c_rocket" / "RocketSim_Plant_RocketPlant6DOF_ode.h",
-    )
 
 
 def run_launch_continuation(
@@ -103,117 +90,35 @@ def run_launch_continuation(
     plant: CPlant | None = None,
 ) -> dict[str, Any]:
     """Simulate two-stage rocket launch through staging and long-horizon orbital flight."""
-    if plant is None:
-        plant = _load_rocket_plant()
-
-    r0, v0, q0, w0 = build_eci_ic(
-        0.0, 0.0, 0.0,
-        (0.0, 0.0, -0.32808399),
-        (0.0, pitch_deg, 90.0),
-        (0.0, 0.0, 0.0),
+    t_wall0 = time.perf_counter()
+    sim = integrate_staged_rocket(
+        pitch_deg=pitch_deg,
+        coast_s=coast_s,
+        t_end=t_end,
+        k_jet=0.5,
+        qnorm_gain=qnorm_gain,
+        ascent_max_step=0.25,
+        orbit_max_step=np.inf,
+        stop_on_impact=stop_on_impact,
+        plant=plant,
     )
-    m0 = 314000.0
-    p_base = plant.make_params(
-        dict(
-            r_start=r0,
-            v_start=v0,
-            q_start=q0,
-            omega_start=w0,
-            m_start=m0,
-            k_jet=0.5,
-            qnorm_gain=qnorm_gain,
-            use_smooth_aero=0.0,
-        )
-    )
-    cmd_slots = {
-        k: plant.p_slot(k)
-        for k in [
-            "stage1_cmd", "stage2_cmd", "staged_cmd",
-            "F_ctrl_bx", "F_ctrl_by", "F_ctrl_bz",
-            "M_ctrl_bx", "M_ctrl_by", "M_ctrl_bz",
-        ]
-    }
-    ctrl = StagingController(coast_duration_s=coast_s)
+    ctrl: StagingController = sim["ctrl"]
+    burnout_state: np.ndarray | None = sim["burnout_state"]
+    solve_s: float = sim["solve_s"]
 
-    t_cur = 0.0
-    x_cur = np.concatenate([r0, v0, q0, w0, [m0]])
     ts_parts: list[np.ndarray] = []
     xs_parts: list[np.ndarray] = []
     phase_parts: list[np.ndarray] = []
-
-    impacted = False
-    t_impact: float | None = None
-    burnout_state: np.ndarray | None = None
-
-    t_wall0 = time.perf_counter()
-    solve_s = 0.0
-
-    while t_cur < t_end - 1e-9:
-        phase_now = ctrl.phase
-        cmd = ctrl.command(t_cur, x_cur)
-        p_phase = ctrl.apply_to_params(p_base, cmd_slots, cmd)
-
-        events: list[Any] = []
-        if phase_now != FlightPhase.ORBIT:
-            def stage_ev(t: float, x: np.ndarray, _c: StagingController = ctrl) -> float:
-                return _c.event_fn(t, x, m_idx=13)
-
-            stage_ev.terminal = True  # type: ignore[attr-defined]
-            stage_ev.direction = -1.0  # type: ignore[attr-defined]
-            events.append(stage_ev)
-            max_step = 0.25
-        else:
-            if stop_on_impact:
-                def impact_ev(t: float, x: np.ndarray) -> float:
-                    return float(math.sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]) - RE_EARTH)
-
-                impact_ev.terminal = True  # type: ignore[attr-defined]
-                impact_ev.direction = -1.0  # type: ignore[attr-defined]
-                events.append(impact_ev)
-            max_step = np.inf
-
-        ts0 = time.perf_counter()
-        sol = solve_ivp(
-            lambda t, x, _p=p_phase: plant.rhs(t, x, _p),
-            (t_cur, t_end),
-            x_cur,
-            method="DOP853",
-            events=events if events else None,
-            dense_output=True,
-            rtol=1e-12,
-            atol=1e-12,
-            max_step=max_step,
-        )
-        solve_s += time.perf_counter() - ts0
-        if not sol.success:
-            raise RuntimeError(f"Ascent-to-orbit phase {phase_now} failed: {sol.message}")
-
-        t_hit = float(sol.t[-1])
+    for phase_now, t0, t1, sol, _p_phase in sim["segments"]:
         dt_step = dt_orbit if phase_now == FlightPhase.ORBIT else dt_ascent
-        n_pts = max(2, int(math.ceil((t_hit - t_cur) / dt_step)) + 1)
-        t_sel = np.linspace(t_cur, t_hit, n_pts)
+        n_pts = max(2, math.ceil((t1 - t0) / dt_step) + 1)
+        t_sel = np.linspace(t0, t1, n_pts)
         if ts_parts and t_sel[0] <= ts_parts[-1][-1] + 1e-12:
             t_sel = t_sel[1:]
         if t_sel.size > 0:
             ts_parts.append(t_sel)
             xs_parts.append(sol.sol(t_sel).T)
-            phase_parts.append(np.full(t_sel.size, int(phase_now), dtype=np.int32))
-
-        x_hit = sol.y[:, -1].copy()
-        if phase_now != FlightPhase.ORBIT and sol.t_events and len(sol.t_events[0]) > 0:
-            t_cur = float(sol.t_events[0][0])
-            x_cur = ctrl.transition(t_cur, x_hit, m_idx=13)
-            if ctrl.phase == FlightPhase.ORBIT:
-                burnout_state = x_cur.copy()
-        elif phase_now == FlightPhase.ORBIT and stop_on_impact and sol.t_events and len(sol.t_events[0]) > 0:
-            impacted = True
-            t_impact = float(sol.t_events[0][0])
-            t_cur = t_impact
-            x_cur = x_hit
-            break
-        else:
-            t_cur = t_hit
-            x_cur = x_hit
+            phase_parts.append(np.full(t_sel.size, phase_now.value, dtype=np.int32))
 
     total_s = time.perf_counter() - t_wall0
     t_all = np.concatenate(ts_parts)
@@ -225,19 +130,19 @@ def run_launch_continuation(
     q_all = x_all[:, 6:10]
     rmag_all = np.linalg.norm(r_all, axis=1)
     vmag_all = np.linalg.norm(v_all, axis=1)
-    alt_km_all = (rmag_all - RE_EARTH) / 1e3
+    alt_km_all = (rmag_all - RE_WGS84) / 1e3
     fpa_deg_all = np.degrees(
         np.arcsin(np.clip(np.sum(r_all * v_all, axis=1) / np.maximum(rmag_all * vmag_all, 1e-12), -1.0, 1.0))
     )
 
     sin_lat_all = r_all[:, 2] / rmag_all
-    e_j2_all = 0.5 * vmag_all**2 - (MU_EARTH / rmag_all) * (
-        1.0 - 0.5 * J2_EARTH * (RE_EARTH / rmag_all) ** 2 * (3.0 * sin_lat_all**2 - 1.0)
+    e_j2_all = 0.5 * vmag_all**2 - (MU_WGS84 / rmag_all) * (
+        1.0 - 0.5 * J2_WGS84 * (RE_WGS84 / rmag_all) ** 2 * (3.0 * sin_lat_all**2 - 1.0)
     )
     h_mag_all = np.linalg.norm(np.cross(r_all, v_all), axis=1)
     q_err_all = np.abs(np.linalg.norm(q_all, axis=1) - 1.0)
 
-    orb_mask = phases_all == int(FlightPhase.ORBIT)
+    orb_mask = phases_all == FlightPhase.ORBIT.value
     if np.any(orb_mask):
         r_orb = r_all[orb_mask]
         ang = np.unwrap(np.arctan2(r_orb[:, 1], r_orb[:, 0]))
@@ -271,8 +176,8 @@ def run_launch_continuation(
         "t_bo1": ctrl.t_bo1,
         "t_stage": ctrl.t_stage,
         "t_bo2": ctrl.t_bo2,
-        "impacted": impacted,
-        "t_impact": t_impact,
+        "impacted": sim["impacted"],
+        "t_impact": sim["t_impact"],
         "n_orbits": n_orbits,
         "min_orb_alt_km": min_orb_alt_km,
         "max_orb_alt_km": max_orb_alt_km,
@@ -333,7 +238,7 @@ def make_ascent_to_orbit_plot(nom: dict[str, Any], orb: dict[str, Any], out_path
     # Panel 1: Equatorial ECI plane (X-Y)
     ax = axes[0, 0]
     th = np.linspace(0.0, 2.0 * math.pi, 360)
-    re_km = RE_EARTH / 1e3
+    re_km = RE_WGS84 / 1e3
     ax.fill(re_km * np.cos(th), re_km * np.sin(th), color="#dbeafe", edgecolor="#1e3a8a", lw=1.2, label="Earth (R_e = 6,378 km)")
     ax.plot(
         nom["x"][:, 0] / 1e3,
@@ -398,7 +303,7 @@ def make_ascent_to_orbit_plot(nom: dict[str, Any], orb: dict[str, Any], out_path
 
     # Panel 4: Long-horizon conservation diagnostics in orbital phase
     ax = axes[1, 1]
-    om = orb["phases"] == int(FlightPhase.ORBIT)
+    om = orb["phases"] == FlightPhase.ORBIT.value
     t_orb_hr = orb["t"][om] / 3600.0
     e_rel = np.maximum(np.abs(orb["E_j2"][om] - orb["E_j2"][om][0]) / abs(orb["E_j2"][om][0]), 1e-16)
     h_rel = np.maximum(np.abs(orb["h_mag"][om] - orb["h_mag"][om][0]) / orb["h_mag"][om][0], 1e-16)
@@ -440,7 +345,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    plant = _load_rocket_plant()
+    plant = CPlant.from_build("rocket")
     nom = run_launch_continuation(pitch_deg=55.22, coast_s=96.79, t_end=args.t_end, stop_on_impact=True, plant=plant)
     orb = run_launch_continuation(
         pitch_deg=args.pitch_deg, coast_s=args.coast_s, t_end=args.t_end, stop_on_impact=True, plant=plant

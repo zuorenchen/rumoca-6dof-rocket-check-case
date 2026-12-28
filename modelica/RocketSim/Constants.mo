@@ -25,10 +25,6 @@ package Constants "WGS-84, J2 gravitation, US76 atmosphere, propulsion, and unit
   constant Real mu_moon = 4.90266e12 "Moon GM [m^3/s^2]";
   constant Real omega_e_orb = 7.29211514670638e-5 "Orbital Earth sidereal rotation rate [rad/s]";
   constant Real inv_f_orb = 298.3 "Orbital reference ellipsoid inverse flattening";
-  constant Real f_orb = 1.0 / inv_f_orb "Orbital reference ellipsoid flattening";
-  constant Real rp_orb = re * (1.0 - f_orb) "Orbital reference ellipsoid polar radius [m]";
-  constant Real e2_orb = f_orb * (2.0 - f_orb) "Orbital ellipsoid first eccentricity squared";
-  constant Real ep2_orb = (re * re - rp_orb * rp_orb) / (rp_orb * rp_orb) "Orbital ellipsoid second eccentricity squared";
   constant Real jd_epoch_nesc_orb = 2454424.5 "NESC orbital epoch 2007/324:00:00:00 UTC [JD]";
   constant Real leap_s_nesc_orb = 32.0 "TAI - UTC leap seconds at 2007-11-20 [s]";
   constant Real dut1_nesc_orb = -0.469 "UT1 - UTC at 2007-11-20 [s]";
