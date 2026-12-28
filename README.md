@@ -6,7 +6,7 @@ Minimal-state 6-DoF rocket & spacecraft simulator written in Modelica for [Rumoc
 
 - **Atmospheric Case 17 accuracy:** **8.10 ft** (Python DOP853) / **9.02 ft** (native C99 RK4, `dt = 2 ms`) 3D ECI position error vs NASA SIM 04 at `t = 200 s` — tighter than NASA's own SIM 05 (`21.80 ft`).
 - **Passive Atmospheric (`Atmos 01–10`):** **0.000–0.006 ft** final position error and **0.0000–0.0046 deg** max Euler error vs SIM 04 (including spherical Earth, `1/r²`, brick damping, steady/shear wind, and Coriolis).
-- **Orbital (`Orbit 02–11`, all 26 cases over 8 hr):** **0.000–0.090 m** ECI on drag-free/pulse cases, **1.47 m** on `105,600 km` escape (`06D`), **0.80–1.13%** median MET density (`05A–C`), and **12.3–38.3 m** on MET drag cases (`06B, 07C/D, 11`), running in **54–159 ms** per 8 h orbit (**181k–529k× realtime**).
+- **Orbital (`Orbit 02–11`, all 26 cases over 8 hr):** **0.000–0.090 m** ECI on drag-free/pulse cases (`06C`: `0.0005 m` vs `SIM C`), **1.469 m** on `105,600 km` escape (`06D`: `0.0001 m` vs `SIM C`), **0.00–0.01%** median MET density (`05A–C`), and **0.326–1.059 m** on MET drag cases (`06B, 07C/D, 11`), running in **58–150 ms** per 8 h orbit (**193k–494k× realtime**).
 - **Realtime HIL (C99):** `767.0 ns` per RHS call, `319.4 ms` per 200 s flight (**626× realtime** at `dt = 2 ms`).
 - **ML/RL throughput (JAX CPU `vmap + jit`):** **1.370 × 10⁵ env-steps/s** (**1,370.2× realtime** at `batch = 1024`).
 - **AD Jacobians / Differentiable (EKF / NMPC / RL ready):** Exact **CasADi symbolic** (`∂f/∂x`, `∂f/∂u`) and **JAX forward-mode** (`jax.jit(jax.jacfwd(...))`) automatic-differentiation Jacobians verified finite on both `RocketPlant6DOF` (`14×14`, `14×9`) and `OrbitalSpacecraft6DOF` (`13×13`, `13×6`), with zero algebraic loops across `c-ode`, `casadi-ode`, `jax-ode`, and `rust-fixed-ode` (**53/53** pytest passing).
@@ -132,10 +132,10 @@ Individual `Makefile` targets are also available: `make fetch`, `make all`, `mak
 | `Atmos 09–10` (eastward & northward cannonball) | NESC SIM 04 | **0.006 ft** (`0.0000°`) | `9.6–10.0 ms` (`2,995–3,112× RT`) |
 | **`Atmos 17`** (two-stage rocket, Py DOP853 / C99 RK4) | NESC SIM 04 | **8.095 / 9.019 ft** *(SIM 05: 21.802 ft)* | `532.3 ms` / `319.4 ms` (`376×` / `626× RT`) |
 | **`Ascent-to-Orbit`** (`RocketPlant6DOF`, 8 h / 3.20 orbits) | Conservation (`make ascent-orbit`) | **6.45e-13** rel J2 `E`, **2.92e-13** rel `\|h\|` | `925.4 ms` (`31,123× RT`) |
-| `Orbit 02–04, 06A/C, 07A/B, 08–10` (2-body, 4×4, 8×8, 3B, pulses, GG) | NESC SIM B | **0.000–0.090 m** ECI (`0.0000–0.0001°`) | `110–133 ms` (`217k–262k× RT`) |
-| `Orbit 05A–C` (MET min / mean / max solar) | NESC SIM B | **0.001 m** ECI, **0.80–1.13%** med ρ | `117–120 ms` (`241k–246k× RT`) |
-| `Orbit 06D` (escape pulse to `105,600 km`) | NESC SIM B | **1.469 m** ECI, **1.548 m** ECEF | `59.2 ms` (`486,782× RT`) |
-| `Orbit 06B, 07C/D, 11` (MET drag & full ISS 6-DoF) | NESC SIM B | **12.3–38.3 m** ECI (`≤ 0.1232°`) | `126–149 ms` (`194k–229k× RT`) |
+| `Orbit 02–04, 06A/C, 07A/B, 08–10` (2-body, 4×4, 8×8, 3B, pulses, GG) | NESC SIM B | **0.000–0.090 m** ECI (`0.0000–0.0001°`) | `112–134 ms` (`215k–257k× RT`) |
+| `Orbit 05A–C` (MET min / mean / max solar) | NESC SIM B | **0.001 m** ECI, **0.00–0.01%** med ρ | `120–122 ms` (`237k–239k× RT`) |
+| `Orbit 06D` (escape pulse to `105,600 km`) | NESC SIM B | **1.469 m** ECI (`0.0001 m` vs `SIM C`) | `58.2 ms` (`494,479× RT`) |
+| `Orbit 06B, 07C/D, 11` (MET drag & full ISS 6-DoF) | NESC SIM B | **0.326–1.059 m** ECI (`≤ 0.0106°`) | `122–150 ms` (`193k–236k× RT`) |
 
 Full tables for all 37 cases and HIL/JAX benchmarks are in [results/validation_report.md](results/validation_report.md). SimuPy-Flight-style per-case comparison plots (all 37 cases, 422 plots, gitignored) are generated locally via `make simupy-plots` (into `results/plots/simupy_style/README.md`) and uploaded in CI under the `rumoca-6dof-artifacts` artifact. The complete 16-item catalog of NASA NESC documentation mistakes, mismatches, and archive defects is in [docs/nesc_errata.md](docs/nesc_errata.md).
 

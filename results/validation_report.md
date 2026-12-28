@@ -79,36 +79,36 @@ Target: within the NESC SIM 04–SIM 05 spread (**≤ 22 ft** at `t = 200 s`).
 
 ## 4. Orbital Check-Cases (All 26 Scenarios, `t = 28,800 s`, vs NESC SIM B)
 
-Simulated with the single 13-state `OrbitalSpacecraft6DOF` plant using `DOP853` (`rtol=atol=1e-12`, `qnorm_gain=0.0`, 3 exact continuous segments for pulses `06C`, `06D`, `09A–D`). Note `Orbit_06A` shows `68.09%` density telemetry diff because `SIM B` outputs dynamic MET density while applying fixed `ρ = 1.4×10⁻¹² kg/m³` for drag; `Orbit_06C` includes the small orbital-altitude change delta; `Orbit_05b_sim_A.csv` is corrupted in NASA's archive and automatically skipped.
+Simulated with the single 13-state `OrbitalSpacecraft6DOF` plant using `DOP853` (`rtol=atol=1e-12`, `qnorm_gain=0.0`, 3 exact continuous segments for pulses `06C`, `06D`, `09A–D`). Note `Orbit_06A` shows `68.09%` density telemetry diff because `SIM B` outputs dynamic MET density while applying fixed `ρ = 1.4×10⁻¹² kg/m³` for drag; `Orbit_06C` (`0.090 m` vs `SIM B`) and `Orbit_06D` (`1.469 m` vs `SIM B`) match `SIM C` to **`0.0005 m`** and **`0.0001 m`**, respectively (the diff vs `SIM B` is `SIM B`'s fixed-step integration across pulse edges); `Orbit_05b_sim_A.csv` is corrupted in NASA's archive and automatically skipped.
 
 | Case | Final ECI [m] | Max ECEF [m] | Max LVLH Euler [deg] | Max Rate [deg/s] | Med ρ Err [%] | Py DOP853 Solve | RTF |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **Orbit_02** (2-body propagation, ISS) | **0.001** | **0.010** | 0.0000 | 0.00000 | 0.96% | **126.0 ms** | **228,582×** |
-| **Orbit_03A** (4×4 GEM-T1 gravity, ISS) | **0.001** | **0.010** | 0.0000 | 0.00000 | 0.98% | **122.5 ms** | **235,034×** |
-| **Orbit_03B** (8×8 GEM-T1 gravity, ISS) | **0.001** | **0.010** | 0.0000 | 0.00000 | 0.98% | **140.9 ms** | **204,460×** |
-| **Orbit_04** (Sun/Moon 3rd-body, ISS) | **0.005** | **0.016** | 0.0000 | 0.00000 | 0.96% | **124.6 ms** | **231,126×** |
-| **Orbit_05A** (MET, min solar `F10.7=70, Ap=0`) | **0.001** | **0.010** | 0.0000 | 0.00000 | **1.13%** | **127.4 ms** | **226,020×** |
-| **Orbit_05B** (MET, mean solar `F10.7=128.8, Ap=15.7`) | **0.001** | **0.010** | 0.0000 | 0.00000 | **0.96%** | **134.9 ms** | **213,447×** |
-| **Orbit_05C** (MET, max solar `F10.7=250, Ap=25`) | **0.001** | **0.010** | 0.0000 | 0.00000 | **0.80%** | **128.4 ms** | **224,303×** |
-| **Orbit_06A** (Sphere drag, fixed `ρ = 1.4e-12`) | **0.001** | **0.010** | 0.0000 | 0.00000 | *(fixed ρ)* | **123.3 ms** | **233,568×** |
-| **Orbit_06B** (Sphere drag, dynamic MET) | **38.295** | 38.300 | 0.0003 | 0.00000 | 0.96% | **128.2 ms** | **224,640×** |
-| **Orbit_06C** (Plane-change pulse, `-29 kN Y`) | **0.090** | 0.220 | 0.0001 | 0.00000 | 2.66% | **130.4 ms** | **220,909×** |
-| **Orbit_06D** (Escape pulse to `105,600 km`, `+66.4 kN X`) | **1.469** | **1.548** | 0.0000 | 0.00000 | 0.92% | **59.2 ms** | **486,782×** |
-| **Orbit_07A** (Ellip, 4×4 + 3rd-body) | **0.004** | **0.017** | 0.0000 | 0.00000 | 0.98% | **133.3 ms** | **216,034×** |
-| **Orbit_07B** (Ellip, 8×8 + 3rd-body) | **0.004** | **0.017** | 0.0000 | 0.00000 | 0.98% | **131.2 ms** | **219,549×** |
-| **Orbit_07C** (Ellip, 4×4 + 3rd-body + MET drag) | **35.204** | 35.208 | 0.0003 | 0.00000 | 0.98% | **135.8 ms** | **212,079×** |
-| **Orbit_07D** (Ellip, 8×8 + 3rd-body + MET drag) | **35.189** | 35.194 | 0.0003 | 0.00000 | 0.98% | **125.7 ms** | **229,099×** |
-| **Orbit_08A** (ISS torque-free, zero inertial rate) | **0.001** | **0.010** | 0.0000 | 0.00000 | — | **119.4 ms** | **241,273×** |
-| **Orbit_08B** (ISS torque-free, zero LVLH rate) | **0.001** | **0.010** | 0.0000 | 0.00000 | — | **121.5 ms** | **237,084×** |
-| **Orbit_09A** (ISS `+10 N·m X` torque, zero inertial) | **0.000** | **0.010** | 0.0000 | 0.00000 | — | **126.8 ms** | **227,150×** |
-| **Orbit_09B** (ISS `+10 N·m X` torque, zero LVLH) | **0.000** | **0.010** | 0.0000 | 0.00000 | — | **124.8 ms** | **230,800×** |
-| **Orbit_09C** (ISS `+10 N, +10 N·m X`, zero inertial) | **0.001** | **0.010** | 0.0000 | 0.00000 | — | **131.4 ms** | **219,178×** |
-| **Orbit_09D** (ISS `+10 N, +10 N·m X`, zero LVLH) | **0.000** | **0.010** | 0.0000 | 0.00000 | — | **126.6 ms** | **227,471×** |
-| **Orbit_10A** (GG cylinder, circ, zero LVLH rate) | **0.001** | **0.010** | 0.0000 | 0.00000 | 0.96% | **131.5 ms** | **218,947×** |
-| **Orbit_10B** (GG cylinder, circ, `+0.01°/s` pitch) | **0.001** | **0.010** | 0.0000 | 0.00000 | 0.96% | **124.3 ms** | **231,669×** |
-| **Orbit_10C** (GG cylinder, ellip, zero LVLH rate) | **0.001** | **0.010** | 0.0000 | 0.00000 | 0.96% | **127.9 ms** | **225,193×** |
-| **Orbit_10D** (GG cylinder, ellip, `+0.01°/s` pitch) | **0.001** | **0.010** | 0.0000 | 0.00000 | 0.96% | **126.6 ms** | **227,413×** |
-| **Orbit_11** (Full ISS: 8×8 + 3B + MET drag + GG) | **12.308** | 12.313 | 0.1232 | 0.00004 | 0.98% | **148.5 ms** | **193,970×** |
+| **Orbit_02** (2-body propagation, ISS) | **0.001** | **0.010** | 0.0000 | 0.00000 | **0.00%** | **125.1 ms** | **230,181×** |
+| **Orbit_03A** (4×4 GEM-T1 gravity, ISS) | **0.001** | **0.010** | 0.0000 | 0.00000 | **0.00%** | **123.3 ms** | **233,661×** |
+| **Orbit_03B** (8×8 GEM-T1 gravity, ISS) | **0.001** | **0.010** | 0.0000 | 0.00000 | **0.00%** | **129.8 ms** | **221,797×** |
+| **Orbit_04** (Sun/Moon 3rd-body, ISS) | **0.005** | **0.016** | 0.0000 | 0.00000 | **0.00%** | **122.0 ms** | **236,076×** |
+| **Orbit_05A** (MET, min solar `F10.7=70, Ap=0`) | **0.001** | **0.010** | 0.0000 | 0.00000 | **0.01%** | **121.8 ms** | **236,506×** |
+| **Orbit_05B** (MET, mean solar `F10.7=128.8, Ap=15.7`) | **0.001** | **0.010** | 0.0000 | 0.00000 | **0.00%** | **120.3 ms** | **239,334×** |
+| **Orbit_05C** (MET, max solar `F10.7=250, Ap=25`) | **0.001** | **0.010** | 0.0000 | 0.00000 | **0.00%** | **121.4 ms** | **237,230×** |
+| **Orbit_06A** (Sphere drag, fixed `ρ = 1.4e-12`) | **0.001** | **0.010** | 0.0000 | 0.00000 | *(fixed ρ)* | **117.6 ms** | **244,797×** |
+| **Orbit_06B** (Sphere drag, dynamic MET) | **1.059** | **1.064** | 0.0000 | 0.00000 | **0.00%** | **122.0 ms** | **236,023×** |
+| **Orbit_06C** (Plane-change pulse, `-29 kN Y`) | **0.090** | 0.220 | 0.0001 | 0.00000 | 1.56% | **112.3 ms** | **256,530×** |
+| **Orbit_06D** (Escape pulse to `105,600 km`, `+66.4 kN X`) | **1.469** | **1.548** | 0.0000 | 0.00000 | **0.01%** | **58.2 ms** | **494,479×** |
+| **Orbit_07A** (Ellip, 4×4 + 3rd-body) | **0.004** | **0.017** | 0.0000 | 0.00000 | **0.00%** | **124.6 ms** | **231,052×** |
+| **Orbit_07B** (Ellip, 8×8 + 3rd-body) | **0.004** | **0.017** | 0.0000 | 0.00000 | **0.00%** | **126.0 ms** | **228,522×** |
+| **Orbit_07C** (Ellip, 4×4 + 3rd-body + MET drag) | **0.924** | **0.929** | 0.0000 | 0.00000 | **0.00%** | **125.0 ms** | **230,363×** |
+| **Orbit_07D** (Ellip, 8×8 + 3rd-body + MET drag) | **0.923** | **0.928** | 0.0000 | 0.00000 | **0.00%** | **126.6 ms** | **227,562×** |
+| **Orbit_08A** (ISS torque-free, zero inertial rate) | **0.001** | **0.010** | 0.0000 | 0.00000 | — | **122.6 ms** | **234,849×** |
+| **Orbit_08B** (ISS torque-free, zero LVLH rate) | **0.001** | **0.010** | 0.0000 | 0.00000 | — | **118.5 ms** | **243,103×** |
+| **Orbit_09A** (ISS `+10 N·m X` torque, zero inertial) | **0.000** | **0.010** | 0.0000 | 0.00000 | — | **129.2 ms** | **222,993×** |
+| **Orbit_09B** (ISS `+10 N·m X` torque, zero LVLH) | **0.000** | **0.010** | 0.0000 | 0.00000 | — | **123.0 ms** | **234,101×** |
+| **Orbit_09C** (ISS `+10 N, +10 N·m X`, zero inertial) | **0.001** | **0.010** | 0.0000 | 0.00000 | — | **123.5 ms** | **233,186×** |
+| **Orbit_09D** (ISS `+10 N, +10 N·m X`, zero LVLH) | **0.000** | **0.010** | 0.0000 | 0.00000 | — | **129.1 ms** | **223,042×** |
+| **Orbit_10A** (GG cylinder, circ, zero LVLH rate) | **0.001** | **0.010** | 0.0000 | 0.00000 | **0.00%** | **134.2 ms** | **214,613×** |
+| **Orbit_10B** (GG cylinder, circ, `+0.01°/s` pitch) | **0.001** | **0.010** | 0.0000 | 0.00000 | **0.00%** | **131.5 ms** | **219,073×** |
+| **Orbit_10C** (GG cylinder, ellip, zero LVLH rate) | **0.001** | **0.010** | 0.0000 | 0.00000 | **0.00%** | **129.5 ms** | **222,352×** |
+| **Orbit_10D** (GG cylinder, ellip, `+0.01°/s` pitch) | **0.001** | **0.010** | 0.0000 | 0.00000 | **0.00%** | **128.5 ms** | **224,201×** |
+| **Orbit_11** (Full ISS: 8×8 + 3B + MET drag + GG) | **0.326** | **0.331** | **0.0106** | **0.00000** | **0.00%** | **149.6 ms** | **192,553×** |
 
 ### 4.1 NASA Vol. II / Dataset Errata Identified & Verified Against CSVs
 - **Ellipsoid flattening (Table 73):** Orbital reference uses `1/f = 298.3` (not WGS-84 `298.257223563`, which differs by `1.775 m` altitude).
