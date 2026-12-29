@@ -703,8 +703,10 @@ def run_closed_loop_ascent_to_orbit(
         "max_q_err_orb": max_q_err_orb,
         "burnout_elements": bo_elems,
         "ascent_wall_s": ascent_wall_s,
+        "ascent_rtf": float(t_asc[-1]) / max(ascent_wall_s, 1e-12),
         "orbit_solve_ms": orbit_solve_s * 1000.0,
         "total_s": total_s,
+        "solve_rtf": float(t_all[-1]) / max(total_s, 1e-12),
         "max_tvc_deg": max_tvc_deg,
         "max_qbar_kpa": max_qbar_kpa,
         "max_aoa_deg": max_aoa_deg,
@@ -992,6 +994,88 @@ def make_gnc_diagnostics_plot(gnc_runs: list[dict[str, Any]], out_path: Path) ->
     plt.close(fig)
 
 
+def make_tvc_command_plot(gnc_runs: list[dict[str, Any]], out_path: Path) -> None:
+    """Create 2x2 TVC command & actuator response figure (Stage 1, Stage 2, cone angle, lag)."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    plt.rcParams.update({"font.size": 8.5, "axes.grid": True, "grid.alpha": 0.3})
+    fig, axes = plt.subplots(2, 2, figsize=(13.5, 8.2))
+    primary = gnc_runs[0]
+    t = primary["t_asc"]
+    cmd = primary["delta_cmd_deg"]
+    act = primary["delta_act_deg"]
+    t_bo1 = primary["t_bo1"] if primary["t_bo1"] is not None else 40.0
+    t_stage = primary["t_stage"] if primary["t_stage"] is not None else t[-1]
+    t_bo2 = primary["t_bo2"] if primary["t_bo2"] is not None else t[-1]
+
+    def _plot_axes_pair(ax: Any, mask: np.ndarray, title: str) -> None:
+        if not np.any(mask):
+            ax.set_title(f"{title} (no data)")
+            return
+        ax.plot(t[mask], cmd[mask, 0], "--", color="#93c5fd", lw=1.2, label="Pitch cmd δy")
+        ax.plot(t[mask], act[mask, 0], "-", color="#2563eb", lw=1.4, label="Pitch act δy")
+        ax.plot(t[mask], cmd[mask, 1], "--", color="#fca5a5", lw=1.2, label="Yaw cmd δz")
+        ax.plot(t[mask], act[mask, 1], "-", color="#dc2626", lw=1.4, label="Yaw act δz")
+        ax.axhline(15.0, color="#111827", ls=":", lw=0.9, label="±15° limit")
+        ax.axhline(-15.0, color="#111827", ls=":", lw=0.9)
+        ax.set_xlabel("Time [s]")
+        ax.set_ylabel("Gimbal Angle [deg]")
+        ax.set_title(title)
+        ax.legend(loc="best", fontsize=7.0)
+
+    # (0, 0) Stage 1 burn zoomed
+    _plot_axes_pair(
+        axes[0, 0],
+        t <= t_bo1 + 1.0,
+        f"Stage 1 Burn TVC ({primary['nav_filter'].upper()}: 0 → {t_bo1:.1f} s)",
+    )
+
+    # (0, 1) Stage 2 burn zoomed
+    _plot_axes_pair(
+        axes[0, 1],
+        (t >= t_stage - 1.0) & (t <= t_bo2 + 1.0),
+        f"Stage 2 Burn TVC ({primary['nav_filter'].upper()}: {t_stage:.1f} → {t_bo2:.1f} s)",
+    )
+
+    # (1, 0) Total cone deflection magnitude across all active filters
+    ax = axes[1, 0]
+    colors = {"mekf": "#2563eb", "ukf": "#dc2626"}
+    styles = {"mekf": "-", "ukf": "--"}
+    for run in gnc_runs:
+        lbl = run["nav_filter"].upper()
+        c = colors.get(run["nav_filter"], "#111827")
+        ls = styles.get(run["nav_filter"], "-")
+        cone_cmd = np.linalg.norm(run["delta_cmd_deg"], axis=1)
+        cone_act = np.linalg.norm(run["delta_act_deg"], axis=1)
+        ax.plot(run["t_asc"], cone_cmd, ":", color=c, lw=1.0, alpha=0.8, label=f"{lbl} cmd ‖δ‖")
+        ax.plot(run["t_asc"], cone_act, ls=ls, color=c, lw=1.4 if ls == "-" else 1.2, label=f"{lbl} act ‖δ‖ (peak {run['max_tvc_deg']:.2f}°)")
+    ax.axhline(15.0, color="#111827", ls=":", lw=0.9, label="15° cone limit")
+    ax.set_xlabel("Time [s]")
+    ax.set_ylabel("Cone Deflection ‖δ‖ [deg]")
+    ax.set_title("Total TVC Cone Angle (Full Ascent)")
+    ax.legend(loc="best", fontsize=7.0)
+
+    # (1, 1) Tracking error (cmd - act) showing 5 Hz actuator lag
+    ax = axes[1, 1]
+    err_y = cmd[:, 0] - act[:, 0]
+    err_z = cmd[:, 1] - act[:, 1]
+    ax.plot(t, err_y, "-", color="#2563eb", lw=1.1, label="Pitch lag (δy_cmd − δy_act)")
+    ax.plot(t, err_z, "-", color="#dc2626", lw=1.1, alpha=0.9, label="Yaw lag (δz_cmd − δz_act)")
+    ax.axhline(0.0, color="#111827", ls=":", lw=0.8)
+    ax.set_xlabel("Time [s]")
+    ax.set_ylabel("Tracking Error [deg]")
+    ax.set_title(f"5 Hz TVC Actuator Lag ({primary['nav_filter'].upper()})")
+    ax.legend(loc="best", fontsize=7.0)
+
+    fig.suptitle(
+        "Closed-Loop TVC Commands & 5 Hz / ±15° Actuator Response",
+        fontsize=12,
+        fontweight="bold",
+    )
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+
+
 def _clean_num(val: float | None) -> float | None:
     if val is None:
         return None
@@ -1057,7 +1141,10 @@ def _summarize_gnc_run(res: dict[str, Any]) -> dict[str, Any]:
         "nav_vel_3sig_pct": _clean_num(res["nav_vel_3sig_pct"]),
         "nav_att_3sig_pct": _clean_num(res["nav_att_3sig_pct"]),
         "ascent_wall_s": _clean_num(res["ascent_wall_s"]),
+        "ascent_rtf": _clean_num(res["ascent_rtf"]),
         "orbit_solve_ms": _clean_num(res["orbit_solve_ms"]),
+        "total_s": _clean_num(res["total_s"]),
+        "solve_rtf": _clean_num(res["solve_rtf"]),
     }
 
 
@@ -1097,6 +1184,12 @@ def main() -> None:
         help="Output PNG path for the closed-loop GNC diagnostics figure.",
     )
     parser.add_argument(
+        "--tvc-plot",
+        type=Path,
+        default=PLOTS_DIR / "ascent_to_orbit_tvc.png",
+        help="Output PNG path for the dedicated TVC command & actuator response figure.",
+    )
+    parser.add_argument(
         "--json-out",
         default=str(RESULTS_DIR / "ascent_to_orbit_metrics.json"),
         help="Output JSON metrics path (empty string disables).",
@@ -1131,6 +1224,7 @@ def main() -> None:
     make_ascent_to_orbit_plot(nom, orb, args.plot, closed_loop=primary_gnc)
     if gnc_runs:
         make_gnc_diagnostics_plot(gnc_runs, args.gnc_plot)
+        make_tvc_command_plot(gnc_runs, args.tvc_plot)
 
     if args.json_out:
         jpath = Path(args.json_out)
@@ -1169,7 +1263,9 @@ def main() -> None:
             f"vel={r['nav_vel_rmse_mps']:.3f} m/s, att={r['nav_att_rmse_deg']:.3f} deg | "
             f"peak TVC={r['max_tvc_deg']:.2f} deg, max q̄={r['max_qbar_kpa']:.1f} kPa, "
             f"GEMS={r['gems_peak_deg']:.1f} deg, sat=({r['sat_accel_count']},{r['sat_gyro_count']}), "
-            f"ascent={r['ascent_wall_s']:.1f} s"
+            f"ascent={r['ascent_wall_s']:.2f} s ({r['ascent_rtf']:.1f}x RT), "
+            f"orbit={r['orbit_solve_ms']:.1f} ms, "
+            f"total={r['total_s']:.2f} s ({r['solve_rtf']:.0f}x RT)"
         )
 
 

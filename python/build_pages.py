@@ -1041,7 +1041,6 @@ def build_site(
                 (_fmt(entry.get("nav_vel_rmse_mps"), ".3f", " m/s"), True),
                 (_fmt(entry.get("nav_att_rmse_deg"), ".3f", "°"), True),
                 (_fmt(entry.get("nav_pos_3sig_pct"), ".1f", "%"), True),
-                (_fmt(entry.get("ascent_wall_s"), ".1f", " s"), True),
             ])
         body.append(
             _render_table(
@@ -1058,10 +1057,50 @@ def build_site(
                     ("Vel RMSE", True),
                     ("Att RMSE", True),
                     ("Pos 3σ", True),
-                    ("Ascent Wall", True),
                 ],
                 gnc_rows,
             )
+        )
+        body.append('<h4 id="ascent-to-orbit-runtime">Closed-Loop Ascent-to-Orbit Runtime</h4>')
+        gnc_rt_rows = []
+        for entry in gnc_entries:
+            t_bo2 = entry.get("t_bo2")
+            ascent_wall = entry.get("ascent_wall_s")
+            ascent_rtf = entry.get("ascent_rtf")
+            if ascent_rtf is None and isinstance(t_bo2, (int, float)) and isinstance(ascent_wall, (int, float)) and ascent_wall > 0:
+                ascent_rtf = t_bo2 / ascent_wall
+            orbit_ms = entry.get("orbit_solve_ms")
+            total_s = entry.get("total_s")
+            if total_s is None and isinstance(ascent_wall, (int, float)) and isinstance(orbit_ms, (int, float)):
+                total_s = ascent_wall + orbit_ms / 1000.0
+            total_rtf = entry.get("solve_rtf")
+            gnc_rt_rows.append([
+                (_esc(str(entry.get("nav_filter", "")).upper()), False),
+                (_fmt(t_bo2, ".2f", " s"), True),
+                (_fmt(ascent_wall, ".2f", " s"), True),
+                (_fmt_rtf(ascent_rtf), True),
+                (_fmt(orbit_ms, ".1f"), True),
+                (_fmt(total_s, ".2f", " s"), True),
+                (_fmt_rtf(total_rtf), True),
+            ])
+        body.append(
+            _render_table(
+                [
+                    ("Nav Filter", False),
+                    ("Ascent Sim", True),
+                    ("Ascent Wall", True),
+                    ("Ascent RTF", True),
+                    ("Orbit 8 h [ms]", True),
+                    ("Total Wall", True),
+                    ("Total RTF", True),
+                ],
+                gnc_rt_rows,
+            )
+        )
+        body.append(
+            '<p class="note">Closed-loop ascent runs a fixed <code>200 Hz</code> RK4 loop coupling unmodified '
+            '<code>RocketPlant6DOF</code> (C99), 5 Hz TVC actuator, LN-200S IMU, 5 Hz TR-2S GPS, and Rumoca '
+            '<code>StrapdownINS</code> navigation (MEKF/UKF), followed by adaptive DOP853 8 h J2 orbital propagation.</p>'
         )
         if has_plot("plots/ascent_to_orbit_gnc.png"):
             body.append(
@@ -1069,6 +1108,14 @@ def build_site(
                     "plots/ascent_to_orbit_gnc.png",
                     "Closed-loop GNC diagnostics",
                     "5 Hz / ±15° TVC gimbal response, Stage 1 loads, Stage 2 PEG + GEMS yaw weave, and Rumoca-driven MEKF/UKF estimation errors with ±3σ bounds.",
+                )
+            )
+        if has_plot("plots/ascent_to_orbit_tvc.png"):
+            body.append(
+                _figure(
+                    "plots/ascent_to_orbit_tvc.png",
+                    "TVC commands and actuator response",
+                    "Stage 1 and Stage 2 zoomed pitch/yaw TVC commands vs achieved gimbal angles, full-ascent cone deflection (MEKF vs UKF), and 5 Hz actuator tracking lag.",
                 )
             )
 

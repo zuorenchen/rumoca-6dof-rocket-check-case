@@ -124,6 +124,76 @@ def test_build_pages_minimal_synthetic_fixture(tmp_path: Path) -> None:
     _assert_site_clean(out_dir, ["Atmos_01"])
 
 
+def test_build_pages_gnc_runtime_table(tmp_path: Path) -> None:
+    results_dir = tmp_path / "results"
+    build_dir = tmp_path / "build"
+    out_dir = tmp_path / "site"
+    results_dir.mkdir()
+    build_dir.mkdir()
+    (results_dir / "plots").mkdir()
+    (results_dir / "plots" / "ascent_to_orbit_tvc.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    (results_dir / "ascent_to_orbit_metrics.json").write_text(
+        json.dumps({
+            "nominal": {
+                "pitch_deg": 55.22,
+                "coast_s": 96.79,
+                "burnout_elements": {"alt_km": 100.0, "v_mag_mps": 6000.0, "fpa_deg": 10.0, "hp_km": 0.0, "ha_km": 500.0},
+                "impacted": True,
+                "t_impact": 7620.0,
+                "rel_e_j2_drift": 1e-12,
+                "rel_h_drift": 1e-12,
+                "max_q_err_orb": 1e-12,
+                "solve_ms": 120.0,
+                "solve_rtf": 60000.0,
+            },
+            "orbital": {
+                "pitch_deg": 54.0,
+                "coast_s": 160.0,
+                "burnout_elements": {"alt_km": 150.0, "v_mag_mps": 8900.0, "fpa_deg": 0.5, "hp_km": 148.5, "ha_km": 6009.0},
+                "impacted": False,
+                "n_orbits": 3.20,
+                "rel_e_j2_drift": 6.45e-13,
+                "rel_h_drift": 2.92e-13,
+                "max_q_err_orb": 1e-12,
+                "solve_ms": 925.0,
+                "solve_rtf": 31123.0,
+            },
+            "gnc_mekf": {
+                "nav_filter": "mekf",
+                "t_bo2": 339.2,
+                "coast_s": 240.6,
+                "burnout_elements": {"hp_km": 369.8, "ha_km": 371.3, "ecc": 0.00011, "inc_deg": 0.085},
+                "impacted": False,
+                "n_orbits": 5.17,
+                "max_tvc_deg": 8.05,
+                "gems_peak_deg": 7.2,
+                "nav_pos_rmse_m": 1.39,
+                "nav_vel_rmse_mps": 0.019,
+                "nav_att_rmse_deg": 0.060,
+                "nav_pos_3sig_pct": 99.8,
+                "ascent_wall_s": 4.25,
+                "ascent_rtf": 79.8,
+                "orbit_solve_ms": 850.0,
+                "total_s": 5.10,
+                "solve_rtf": 5647.0,
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    build_pages.build_site(output_dir=out_dir, results_dir=results_dir, build_dir=build_dir)
+    _assert_site_clean(out_dir, [])
+    html = (out_dir / "index.html").read_text(encoding="utf-8")
+    assert 'id="ascent-to-orbit-runtime"' in html
+    assert "ascent_to_orbit_tvc.png" in html
+    assert "4.25 s" in html
+    assert "79.8×" in html
+    assert "850.0" in html
+    assert "5.10 s" in html
+    assert "5,647×" in html
+
+
 def test_build_pages_real_outputs(tmp_path: Path) -> None:
     results_dir = REPO_ROOT / "results"
     if not (results_dir / "nesc_metrics.json").exists():
