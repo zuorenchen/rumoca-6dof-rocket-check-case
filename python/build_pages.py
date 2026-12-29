@@ -1015,7 +1015,62 @@ def build_site(
             )
         )
     if has_plot("plots/ascent_to_orbit.png"):
-        body.append(_figure("plots/ascent_to_orbit.png", "Ascent to orbit verification", "Unmodified 14-state RocketPlant6DOF extended from launch to 8 h orbital propagation."))
+        body.append(_figure("plots/ascent_to_orbit.png", "Ascent to orbit verification", "Unmodified 14-state RocketPlant6DOF extended from launch to 8 h orbital propagation (open-loop and closed-loop TVC)."))
+
+    gnc_entries = [ato[k] for k in ("gnc_mekf", "gnc_ukf") if isinstance(ato, dict) and isinstance(ato.get(k), dict)]
+    if gnc_entries:
+        body.append("<h3>Closed-Loop GNC Circular-Orbit Insertion (5 Hz / ±15° TVC, LN-200S IMU, TR-2S LEO GPS)</h3>")
+        gnc_rows = []
+        for entry in gnc_entries:
+            bo = entry.get("burnout_elements", {})
+            outcome = (
+                f'Re-entry @ {_fmt(entry.get("t_impact") / 60.0 if isinstance(entry.get("t_impact"), (int, float)) else None, ".1f")} min'
+                if entry.get("impacted")
+                else f'{_fmt(entry.get("n_orbits"), ".2f")} orbits'
+            )
+            gnc_rows.append([
+                (_esc(str(entry.get("nav_filter", "")).upper()), False),
+                (_fmt(entry.get("coast_s"), ".1f", " s"), True),
+                (f'{_fmt(bo.get("hp_km"), ".1f")} × {_fmt(bo.get("ha_km"), ".1f")}', True),
+                (_fmt(bo.get("ecc"), ".5f"), True),
+                (_fmt(bo.get("inc_deg"), ".3f", "°"), True),
+                (outcome, False),
+                (_fmt(entry.get("max_tvc_deg"), ".2f", "°"), True),
+                (_fmt(entry.get("gems_peak_deg"), ".1f", "°"), True),
+                (_fmt(entry.get("nav_pos_rmse_m"), ".2f", " m"), True),
+                (_fmt(entry.get("nav_vel_rmse_mps"), ".3f", " m/s"), True),
+                (_fmt(entry.get("nav_att_rmse_deg"), ".3f", "°"), True),
+                (_fmt(entry.get("nav_pos_3sig_pct"), ".1f", "%"), True),
+                (_fmt(entry.get("ascent_wall_s"), ".1f", " s"), True),
+            ])
+        body.append(
+            _render_table(
+                [
+                    ("Nav Filter", False),
+                    ("Coast", True),
+                    ("hp × ha [km]", True),
+                    ("Eccentricity", True),
+                    ("Inc", True),
+                    ("Outcome (8 h)", False),
+                    ("Peak TVC", True),
+                    ("GEMS Max", True),
+                    ("Pos RMSE", True),
+                    ("Vel RMSE", True),
+                    ("Att RMSE", True),
+                    ("Pos 3σ", True),
+                    ("Ascent Wall", True),
+                ],
+                gnc_rows,
+            )
+        )
+        if has_plot("plots/ascent_to_orbit_gnc.png"):
+            body.append(
+                _figure(
+                    "plots/ascent_to_orbit_gnc.png",
+                    "Closed-loop GNC diagnostics",
+                    "5 Hz / ±15° TVC gimbal response, Stage 1 loads, Stage 2 PEG + GEMS yaw weave, and Rumoca-driven MEKF/UKF estimation errors with ±3σ bounds.",
+                )
+            )
 
     # Section 8: Models & Codegen
     body.append('<h2 id="models">8. Modelica Plants &amp; Multi-Target Codegen</h2>')

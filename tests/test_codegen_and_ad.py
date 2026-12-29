@@ -38,6 +38,7 @@ def _load_mod(path: Path, name: str):
         ("RocketSim/Plant/PassiveBrick6DOF.mo", "RocketSim.Plant.PassiveBrick6DOF", 13),
         ("RocketSim/Plant/OrbitalSpacecraft6DOF.mo", "RocketSim.Plant.OrbitalSpacecraft6DOF", 13),
         ("RocketSim/Plant/RocketPyPlant6DOF.mo", "RocketSim.Plant.RocketPyPlant6DOF", 13),
+        ("RocketSim/Navigation/StrapdownINS.mo", "RocketSim.Navigation.StrapdownINS", 16),
     ],
 )
 def test_minimal_states_and_all_targets_compile(rel_mo: str, qname: str, expected_n_states: int) -> None:
@@ -55,6 +56,7 @@ def test_minimal_states_and_all_targets_compile(rel_mo: str, qname: str, expecte
         "PassiveBrick6DOF": "brick",
         "OrbitalSpacecraft6DOF": "orbital",
         "RocketPyPlant6DOF": "rocketpy",
+        "StrapdownINS": "ins",
     }[qname.split(".")[-1]]
     hdr = (BUILD_DIR / f"c_{short}" / f"{qname.replace('.', '_')}_ode.h").read_text()
     assert f"DERIVATIVE_LEN = {expected_n_states}" in hdr
@@ -190,3 +192,49 @@ def test_rocketpy_plant_casadi_and_jax_ad() -> None:
     assert out.shape == (4, 13) and bool(jnp.all(jnp.isfinite(out)))
     jac = jax.jit(jax.jacfwd(lambda x: jx_mod.rhs(1.0, x, uj, pj)))(xj)
     assert jac.shape == (13, 13) and bool(jnp.all(jnp.isfinite(jac)))
+
+
+def test_strapdown_ins_ad_and_c_jacobians() -> None:
+    import gnc_controller as gc
+
+    backend = gc.RumocaINSBackend()
+    assert backend._c_jac_lib is not None
+    x0 = np.array(
+        [6378137.0, 0.0, 0.0, 0.0, 465.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1e-5, -2e-5, 1e-5, 1e-3, -1e-3, 5e-4],
+        dtype=np.float64,
+    )
+    u = np.array([20.0, 0.1, -0.2, 0.01, -0.02, 0.005], dtype=np.float64)
+    p_base = backend.make_params(np.array([0.5, 0.0, -1.5]), tau_bg_s=3600.0, tau_ba_s=3600.0)
+    dt = 0.005
+
+    # Exact C vs CasADi GPS observation parity
+    h_c = backend.h_gps(0.0, x0, u, p_base)
+    h_ca = np.array(backend.h_gps_ca(0.0, x0, u, p_base[: backend.n_p]), dtype=np.float64).ravel()
+    assert np.max(np.abs(h_c - h_ca)) < 1e-12
+
+    # Exact C vs CasADi AD discrete Jacobians (Phi_15, Gamma_15, H_6x15)
+    phi_c, gam_c = backend.phi_gamma(0.0, dt, x0, u, p_base)
+    h_jac_c = backend.h_jac(0.0, x0, u, p_base)
+    phi_ca, gam_ca = backend.phi_gamma_fn(0.0, dt, x0, u, p_base[: backend.n_p])
+    h_jac_ca = backend.h_jac_fn(0.0, x0, u, p_base[: backend.n_p])
+    assert np.max(np.abs(phi_c - np.array(phi_ca))) < 1e-14
+    assert np.max(np.abs(gam_c - np.array(gam_ca))) < 1e-14
+    assert np.max(np.abs(h_jac_c - np.array(h_jac_ca))) < 1e-14
+
+    # Analytical RK2 kinematic sensitivities
+    assert abs(phi_c[0, 12] + 0.5 * dt * dt) < 1e-12  # dr_x / db_ax
+    assert abs(gam_c[0, 0] - 0.5 * dt * dt) < 1e-12  # dr_x / df_x
+
+    # Central FD check on H_6x15 near origin (avoids r=6.378e6 float64 cancellation)
+    x_near = x0.copy()
+    x_near[0:3] = np.array([100.0, -50.0, 25.0])
+    h_n = backend.h_jac(0.0, x_near, u, p_base)
+    eps = 1e-6
+    for j in range(15):
+        dx = np.zeros(15)
+        dx[j] = eps
+        fd = (
+            backend.h_gps(0.0, gc.boxplus(x_near, dx), u, p_base)
+            - backend.h_gps(0.0, gc.boxplus(x_near, -dx), u, p_base)
+        ) / (2.0 * eps)
+        assert np.max(np.abs(h_n[:, j] - fd)) < 1e-6
