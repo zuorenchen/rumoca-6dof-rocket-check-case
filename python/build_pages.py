@@ -856,16 +856,19 @@ def build_site(
             d_apo = None
             if isinstance(f.get("c99_apogee_m"), (int, float)) and isinstance(f.get("apogee_sim_m"), (int, float)):
                 d_apo = float(f["c99_apogee_m"]) - float(f["apogee_sim_m"])
-            spd = f.get("c99_speedup_vs_rp")
-            spd_s = f"<strong>{_fmt(spd, '.1f', '×')}</strong>" if isinstance(spd, (int, float)) else "—"
+            c99_spd = f.get("c99_speedup_vs_rp")
+            c99_spd_s = f"<strong>{_fmt(c99_spd, '.1f', '×')}</strong>" if isinstance(c99_spd, (int, float)) else "—"
+            py_spd = f.get("py_speedup_vs_rp")
+            py_spd_s = _fmt(py_spd, ".1f", "×") if isinstance(py_spd, (int, float)) else "—"
             rt_rows.append([
                 (_esc(f["name"]), False),
                 (_fmt(f.get("t_apo_sim_s"), ".2f"), True),
                 (_fmt(f.get("rp_solve_time_ms"), ".1f"), True),
                 (_fmt(f.get("solve_time_ms"), ".1f"), True),
+                (py_spd_s, True),
                 (f'<strong>{_fmt(f.get("c99_solve_time_ms"), ".2f")}</strong>', True),
+                (c99_spd_s, True),
                 (_fmt_rtf(f.get("c99_rtf")), True),
-                (spd_s, True),
                 (_fmt(d_apo, ".2f", signed=True), True),
             ])
         body.append(
@@ -874,10 +877,11 @@ def build_site(
                     ("Flight", False),
                     ("t_apo [s]", True),
                     ("RocketPy (Py/LSODA) [ms]", True),
-                    ("Rumoca (Py/DOP853) [ms]", True),
+                    ("Rumoca (Py/LSODA) [ms]", True),
+                    ("Py vs RP", True),
                     ("Rumoca (C99/DOPRI5) [ms]", True),
+                    ("C99 vs RP", True),
                     ("C99 RTF", True),
-                    ("C99 Speedup vs RocketPy", True),
                     ("C99 vs Py ΔApo [m]", True),
                 ],
                 rt_rows,
@@ -887,7 +891,16 @@ def build_site(
         ext_med = _fmt(sorted(ext_times)[len(ext_times) // 2], ".1f") if ext_times else "—"
         body.append(
             f'<p class="note">CPU: {cpu_lbl}. One-time <code>extract_rocketpy_params</code> median: {ext_med} ms/rocket. '
-            "Camões executes the identical <code>actuation.csv</code> AirBrakes schedule in both RocketPy (<code>terminate_on_apogee=True</code>) and Rumoca.</p>"
+            "Camões executes the identical <code>actuation.csv</code> AirBrakes schedule in both RocketPy and Rumoca. "
+            "<code>Rumoca (Py/LSODA)</code> matches RocketPy's <code>scipy.integrate.LSODA</code> settings "
+            "(<code>rtol=1e-6</code>, <code>atol=[1e-3]*6 + [1e-6]*4 + [1e-3]*3</code>, <code>max_step=∞</code>), "
+            "timing free-flight ascent ODE integration over Rumoca's compiled C plant via <code>ctypes</code> "
+            "(excluding rail loop and post-solve telemetry replay) with a pre-sampled 41×41 bilinear AirBrakes grid on Camões. "
+            "<code>RocketPy (Py/LSODA)</code> times <code>Flight(..., terminate_on_apogee=True)</code> (lazy post-processing). "
+            "<code>Rumoca (C99/DOPRI5)</code> runs the full native C99 rail + adaptive DOPRI5 ascent with zero Python callbacks "
+            "and remains the top single-flight and OpenMP Monte Carlo showcase. "
+            "<code>ctypes</code> C99 is used instead of JAX for scalar SciPy ODE callbacks because Python→XLA dispatch and JIT compilation "
+            "are ~80×+ slower per scalar RHS call on CPU (JAX targets batched <code>vmap+lax.scan</code> rollouts).</p>"
         )
 
     if isinstance(rpy_mc, dict) and rpy_mc.get("modes"):

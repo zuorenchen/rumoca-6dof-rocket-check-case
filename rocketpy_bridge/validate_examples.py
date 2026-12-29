@@ -88,6 +88,8 @@ class AscentMetrics:
     c99_n_rhs: int | None = None
     c99_speedup_vs_rp: float | None = None
     py_speedup_vs_rp: float | None = None
+    py_solver: str = "LSODA"
+    py_nfev: int | None = None
 
 
 def _haversine_m(lat1_deg: np.ndarray | float, lon1_deg: np.ndarray | float, lat2_deg: np.ndarray | float, lon2_deg: np.ndarray | float) -> np.ndarray:
@@ -459,19 +461,32 @@ def run_validation(
         rp_apo_agl = float(rp_fl.apogee - case.environment.elevation)
         rp_rtf = (rp_t_apo / (rp_ms / 1000.0)) if rp_ms > 0.0 else math.inf
 
-        # 3. Rumoca Python/DOP853 + compiled C plant (full telemetry arrays)
-        flight = RumocaAscentFlight(
-            rocket=case.rocket,
-            environment=case.environment,
-            rail_length=case.rail_length,
-            inclination=case.inclination,
-            heading=case.heading,
-            max_time=max_time,
-            air_brakes_schedule=case.air_brakes_schedule,
-            coast_knots=case.coast_knots,
-            plant=plant,
-        )
+        # 3. Rumoca Python/LSODA + compiled C plant (1 warmup + 2 timed runs, median of timed runs)
+        py_times_ms: list[float] = []
+        flight: RumocaAscentFlight | None = None
+        for idx in range(3):
+            flight = RumocaAscentFlight(
+                rocket=case.rocket,
+                environment=case.environment,
+                rail_length=case.rail_length,
+                inclination=case.inclination,
+                heading=case.heading,
+                max_time=max_time,
+                air_brakes_schedule=case.air_brakes_schedule,
+                coast_knots=case.coast_knots,
+                plant=plant,
+                extracted=ext,
+            )
+            if idx >= 1:
+                py_times_ms.append(flight.solve_time_s * 1000.0)
+        assert flight is not None
+        py_ms = float(np.median(py_times_ms))
         m = compare_with_telemetry(case.key, case.name, flight, case.measured)
+        m.solve_time_ms = py_ms
+        ascent_dur = max(0.0, flight.apogee_time - flight.out_of_rail_time)
+        m.rtf = (ascent_dur / (py_ms / 1000.0)) if py_ms > 0.0 else math.inf
+        m.py_solver = flight.ode_solver
+        m.py_nfev = flight.nfev
 
         # 4. Rumoca pure-C99 adaptive DOPRI5 runner (1 warmup + 5 timed runs)
         c99 = run_ascent_c99(
@@ -506,8 +521,8 @@ def run_validation(
             f"[rocketpy-validate] {m.name}: apogee {m.apogee_sim_m:.1f} vs {m.apogee_meas_m:.1f} m "
             f"({m.apogee_rel_err_pct:+.2f}%), t_apo {m.t_apo_sim_s:.2f} vs {m.t_apo_meas_s:.2f} s, "
             f"z_RMSE={m.alt_rmse_m:.1f} m | "
-            f"RP={rp_ms:.1f} ms, Py={m.solve_time_ms:.1f} ms, C99={c99.solve_time_ms:.2f} ms "
-            f"({m.c99_speedup_vs_rp:.1f}x vs RP, C99-Py={c99.apogee_agl_m - m.apogee_sim_m:+.2f} m)"
+            f"RP={rp_ms:.1f} ms, Py/LSODA={m.solve_time_ms:.1f} ms ({m.py_speedup_vs_rp:.1f}x vs RP), "
+            f"C99={c99.solve_time_ms:.2f} ms ({m.c99_speedup_vs_rp:.1f}x vs RP, C99-Py={c99.apogee_agl_m - m.apogee_sim_m:+.2f} m)"
         )
 
     if write_outputs:

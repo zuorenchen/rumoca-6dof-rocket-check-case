@@ -137,6 +137,8 @@ def test_build_pages_real_outputs(tmp_path: Path) -> None:
     assert len(expected_cases) == 37
     _assert_site_clean(out_dir, expected_cases)
     index_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    if (results_dir / "rocketpy_metrics.json").exists():
+        assert "Rumoca (Py/LSODA)" in index_html
     if (results_dir / "rocketpy_mc_metrics.json").exists():
         assert 'id="rocketpy-runtime"' in index_html
         assert 'id="rocketpy-mc"' in index_html

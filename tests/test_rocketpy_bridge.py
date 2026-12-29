@@ -163,7 +163,7 @@ def test_four_real_flight_ascents_and_airbrakes_effect() -> None:
     assert fl_on.apogee_agl < fl_off.apogee_agl - 10.0
 
 
-def test_c99_ascent_matches_python_dop853_and_airbrakes() -> None:
+def test_c99_ascent_matches_python_lsoda_and_airbrakes() -> None:
     plant = CPlant.from_build("rocketpy")
     runner = RocketPyCRunner()
     for case in (build_bella_lui(), build_cavour(), build_camoes()):
@@ -178,7 +178,11 @@ def test_c99_ascent_matches_python_dop853_and_airbrakes() -> None:
             air_brakes_schedule=case.air_brakes_schedule,
             coast_knots=case.coast_knots,
             plant=plant,
+            extracted=ext,
         )
+        assert fl_py.ode_solver == "LSODA"
+        assert fl_py.nfev > 0
+        assert fl_py.solve_time_s > 0.0
         c99 = run_ascent_c99(
             ext,
             rail_length=case.rail_length,
@@ -198,6 +202,39 @@ def test_c99_ascent_matches_python_dop853_and_airbrakes() -> None:
         )
         assert abs(c99.apogee_time_s - fl_py.apogee_time) < 0.05
         assert c99.solve_time_ms < fl_py.solve_time_s * 1000.0
+
+
+def test_rumoca_flight_explicit_dop853_override() -> None:
+    plant = CPlant.from_build("rocketpy")
+    case = build_bella_lui()
+    ext = extract_rocketpy_params(case.rocket, case.environment, rail_length=case.rail_length)
+    fl_lsoda = RumocaAscentFlight(
+        case.rocket,
+        case.environment,
+        case.rail_length,
+        case.inclination,
+        case.heading,
+        max_time=45.0,
+        plant=plant,
+        extracted=ext,
+    )
+    fl_dop = RumocaAscentFlight(
+        case.rocket,
+        case.environment,
+        case.rail_length,
+        case.inclination,
+        case.heading,
+        max_time=45.0,
+        max_time_step=0.05,
+        rtol=1.0e-7,
+        atol=1.0e-9,
+        ode_solver="DOP853",
+        plant=plant,
+        extracted=ext,
+    )
+    assert fl_dop.ode_solver == "DOP853"
+    assert fl_dop.reached_apogee
+    assert abs(fl_dop.apogee_agl - fl_lsoda.apogee_agl) < 0.2
 
 
 def test_c99_monte_carlo_openmp_matches_serial() -> None:

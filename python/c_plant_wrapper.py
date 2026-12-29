@@ -6,6 +6,7 @@ import ctypes
 import re
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -105,6 +106,30 @@ class CPlant:
         if rc != 0:
             raise RuntimeError(f"init_params returned {rc}")
         return p
+
+    def dptr(self, arr: np.ndarray) -> Any:
+        """Return a cached ctypes double pointer for a C-contiguous float64 array.
+
+        Caller must keep `arr` alive for as long as the returned pointer is used.
+        """
+        if arr.dtype != np.float64 or not arr.flags.c_contiguous:
+            raise ValueError("dptr() requires a C-contiguous float64 numpy array")
+        return arr.ctypes.data_as(self._dptr)
+
+    def rhs_ptr(self, t: float, x: np.ndarray, p_ptr: Any) -> np.ndarray:
+        self._y_buf[: self.n_state] = x
+        rc = self._rhs(float(t), self._y_ptr, p_ptr, self._dx_ptr)
+        if rc != 0:
+            raise RuntimeError(f"derivative_rhs failed with {rc} at t={t}")
+        return self._dx_buf.copy()
+
+    def refresh_ptr(self, t: float, x: np.ndarray, p_ptr: Any) -> np.ndarray:
+        """Evaluate algebraics using a cached parameter pointer; returns internal buffer view."""
+        self._y_buf[: self.n_state] = x
+        rc = self._refresh(float(t), self._y_ptr, p_ptr)
+        if rc != 0:
+            raise RuntimeError(f"refresh_algebraics failed with {rc} at t={t}")
+        return self._y_buf
 
     def rhs(self, t: float, x: np.ndarray, p: np.ndarray) -> np.ndarray:
         self._y_buf[: self.n_state] = x
