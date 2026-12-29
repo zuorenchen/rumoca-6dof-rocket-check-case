@@ -57,6 +57,7 @@ controller/
   staging_controller.{h,c}        External zero-delay staging state machine + CM handoff + wrench hook
 sim/
   run_case17.c                    Standalone C99 runner (RK4 + bisection root landing + benchmark)
+  rocketpy_c_runner.c             Pure-C99 adaptive DOPRI5 ascent & OpenMP Monte Carlo runner
 python/
   fetch_reference.py              Downloads & extracts NESC models and all 37 check-case CSV archives
   build_plants.py                 Compiles .mo plants via Rumoca into C99, CasADi, JAX, .so libs & manifest JSON
@@ -70,11 +71,13 @@ python/
   benchmark.py                    C99 HIL latency/RTF and JAX vmap+jit benchmarks + JSON metrics
   build_pages.py                  Builds minimal Markdown-style static HTML site into build/site/
 rocketpy_bridge/
-  fetch_examples.py               SHA-256 pinned fetcher for 4 official RocketPy real-flight datasets
+  fetch_examples.py               SHA-256 pinned fetcher for RocketPy real-flight & Calisto MC datasets
   extractor.py                    Extracts SI parameter arrays from rocketpy.Rocket & Environment
+  c_runner.py                     ctypes wrapper around build/librocketpy_runner.so (single & OpenMP MC)
   rumoca_flight.py                6-DoF ascent runner (burnout knot, apogee root, AirBrakes wrench)
-  examples.py                     Official RocketPy flight builders (Bella Lui, NDRT 2020, Cavour, Camões)
-  validate_examples.py            Real-flight telemetry validation, rocketpy_metrics.json & plots
+  examples.py                     Official RocketPy flights (Bella Lui, NDRT, Cavour, Camões) & Calisto MC
+  validate_examples.py            Real-flight telemetry validation, runtime comparison, JSON & plots
+  benchmark_monte_carlo.py        CPU-only Calisto Monte Carlo benchmark (RocketPy vs Rumoca C99/OpenMP)
 docs/chapter1_study.md            NESC assumptions, jet-damping proof, discrepancy fixes, MultiBody trade-off
 docs/nesc_errata.md               Complete 16-item catalog of NESC doc mistakes, mismatches, and archive defects
 notebooks/colab_gpu_benchmark.ipynb  Google Colab GPU benchmark (JAX vmap+jit RK4 rollouts & batched AD Jacobians)

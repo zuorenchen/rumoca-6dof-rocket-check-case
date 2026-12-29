@@ -37,6 +37,11 @@ PINNED_FILES: tuple[tuple[str, str], ...] = (
     ("data/rockets/camoes/actuation.csv", "b10d13b33fd3a2773e01c0e51fa8185c4616ce67abec707bfa68acd83329ac9a"),
     ("data/rockets/camoes/flight_data.csv", "8ceb1a196901569e32a6e9f09067feebb5ca1406d686e402f726e715a1be1dcc"),
     ("data/rockets/camoes/gnss_flight.csv", "ea6129167650b503477282e6dd2864530145bc33a26487a612dcfc4e781f99e6"),
+    # 5. Calisto (RocketPy official Monte Carlo class example)
+    ("data/motors/cesaroni/Cesaroni_M1670.eng", "a18a3ae712108760c5fdbf5c5ddaefe50bb6a429d75bc5ab4bcf7ce7716548d8"),
+    ("data/rockets/calisto/powerOffDragCurve.csv", "94760a42d5f5fad4fb815f448db72201fafd2b2a3c6ec2d2c83618b2953207e0"),
+    ("data/rockets/calisto/powerOnDragCurve.csv", "94760a42d5f5fad4fb815f448db72201fafd2b2a3c6ec2d2c83618b2953207e0"),
+    ("data/airfoils/NACA0012-radians.txt", "dbc821ebc8191b027df640e7c1fb7b8a50dc958a7339bfde9cbcf8399e2f9be7"),
 )
 
 

@@ -7,7 +7,10 @@ import argparse
 import importlib.metadata
 import json
 import math
+import os
+import platform
 import sys
+import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -16,6 +19,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from rocketpy import Flight
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -23,13 +27,16 @@ if str(REPO_ROOT) not in sys.path:
 if str(REPO_ROOT / "python") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "python"))
 
+from c_plant_wrapper import CPlant
 from ic_builder import lla_to_ecef, ned_to_eci_dcm
 
+from rocketpy_bridge.c_runner import RocketPyCRunner, run_ascent_c99
 from rocketpy_bridge.examples import (
     MeasuredAscent,
     RocketPyFlightCase,
     build_all_examples,
 )
+from rocketpy_bridge.extractor import extract_rocketpy_params
 from rocketpy_bridge.rumoca_flight import RumocaAscentFlight
 
 REPORT_PATH = REPO_ROOT / "results" / "rocketpy_validation_report.md"
@@ -69,6 +76,18 @@ class AscentMetrics:
     rtf: float
     n_surfaces: int
     has_air_brakes: bool
+    extract_time_ms: float | None = None
+    rp_solve_time_ms: float | None = None
+    rp_rtf: float | None = None
+    rp_apogee_m: float | None = None
+    rp_t_apo_s: float | None = None
+    c99_solve_time_ms: float | None = None
+    c99_rtf: float | None = None
+    c99_apogee_m: float | None = None
+    c99_t_apo_s: float | None = None
+    c99_n_rhs: int | None = None
+    c99_speedup_vs_rp: float | None = None
+    py_speedup_vs_rp: float | None = None
 
 
 def _haversine_m(lat1_deg: np.ndarray | float, lon1_deg: np.ndarray | float, lat2_deg: np.ndarray | float, lon2_deg: np.ndarray | float) -> np.ndarray:
@@ -379,10 +398,21 @@ def _clean_json(val: object) -> object:
     return val
 
 
+def _detect_cpu_model() -> str:
+    cpuinfo = Path("/proc/cpuinfo")
+    if cpuinfo.exists():
+        for line in cpuinfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("model name") and ":" in line:
+                return line.split(":", 1)[1].strip()
+    return platform.processor() or "CPU"
+
+
 def write_metrics_json(metrics: list[AscentMetrics], json_path: Path = METRICS_JSON_PATH) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     payload = _clean_json({
         "rocketpy_version": importlib.metadata.version("rocketpy"),
+        "cpu_count": int(max(1, os.cpu_count() or 1)),
+        "cpu_model": _detect_cpu_model(),
         "flights": [asdict(m) for m in metrics],
     })
     json_path.write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8")
@@ -395,25 +425,89 @@ def run_validation(
 ) -> list[tuple[RocketPyFlightCase, RumocaAscentFlight, AscentMetrics]]:
     """Build and simulate all 4 official RocketPy flights on Rumoca 6-DoF."""
     cases = build_all_examples()
+    plant = CPlant.from_build("rocketpy")
+    runner = RocketPyCRunner()
     results: list[tuple[RocketPyFlightCase, RumocaAscentFlight, AscentMetrics]] = []
     for case in cases:
         t_apo_meas = float(case.measured.t[int(np.argmax(case.measured.alt_agl))])
+        max_time = max(45.0, t_apo_meas * 1.8)
+
+        # 1. One-time parameter extraction timing
+        t0 = time.perf_counter()
+        ext = extract_rocketpy_params(case.rocket, case.environment, rail_length=case.rail_length)
+        extract_ms = (time.perf_counter() - t0) * 1000.0
+
+        # 2. RocketPy ascent-only baseline (1 warmup + 2 timed runs, median of timed runs)
+        rp_times_ms: list[float] = []
+        rp_fl = None
+        for idx in range(3):
+            t0 = time.perf_counter()
+            rp_fl = Flight(
+                rocket=case.rocket,
+                environment=case.environment,
+                rail_length=case.rail_length,
+                inclination=case.inclination,
+                heading=case.heading,
+                terminate_on_apogee=True,
+            )
+            dt_ms = (time.perf_counter() - t0) * 1000.0
+            if idx >= 1:
+                rp_times_ms.append(dt_ms)
+        assert rp_fl is not None
+        rp_ms = float(np.median(rp_times_ms))
+        rp_t_apo = float(rp_fl.apogee_time)
+        rp_apo_agl = float(rp_fl.apogee - case.environment.elevation)
+        rp_rtf = (rp_t_apo / (rp_ms / 1000.0)) if rp_ms > 0.0 else math.inf
+
+        # 3. Rumoca Python/DOP853 + compiled C plant (full telemetry arrays)
         flight = RumocaAscentFlight(
             rocket=case.rocket,
             environment=case.environment,
             rail_length=case.rail_length,
             inclination=case.inclination,
             heading=case.heading,
-            max_time=max(45.0, t_apo_meas * 1.8),
+            max_time=max_time,
             air_brakes_schedule=case.air_brakes_schedule,
             coast_knots=case.coast_knots,
+            plant=plant,
         )
         m = compare_with_telemetry(case.key, case.name, flight, case.measured)
+
+        # 4. Rumoca pure-C99 adaptive DOPRI5 runner (1 warmup + 5 timed runs)
+        c99 = run_ascent_c99(
+            extracted=ext,
+            rail_length=case.rail_length,
+            inclination=case.inclination,
+            heading=case.heading,
+            max_time=max_time,
+            air_brakes_schedule=case.air_brakes_schedule,
+            coast_knots=case.coast_knots,
+            n_warmup=1,
+            n_repeats=5,
+            runner=runner,
+            plant=plant,
+        )
+
+        m.extract_time_ms = extract_ms
+        m.rp_solve_time_ms = rp_ms
+        m.rp_rtf = rp_rtf
+        m.rp_apogee_m = rp_apo_agl
+        m.rp_t_apo_s = rp_t_apo
+        m.c99_solve_time_ms = c99.solve_time_ms
+        m.c99_rtf = c99.rtf
+        m.c99_apogee_m = c99.apogee_agl_m
+        m.c99_t_apo_s = c99.apogee_time_s
+        m.c99_n_rhs = c99.n_rhs_evals
+        m.c99_speedup_vs_rp = (rp_ms / c99.solve_time_ms) if c99.solve_time_ms > 0.0 else None
+        m.py_speedup_vs_rp = (rp_ms / m.solve_time_ms) if m.solve_time_ms > 0.0 else None
+
         results.append((case, flight, m))
         print(
             f"[rocketpy-validate] {m.name}: apogee {m.apogee_sim_m:.1f} vs {m.apogee_meas_m:.1f} m "
             f"({m.apogee_rel_err_pct:+.2f}%), t_apo {m.t_apo_sim_s:.2f} vs {m.t_apo_meas_s:.2f} s, "
-            f"z_RMSE={m.alt_rmse_m:.1f} m, solve={m.solve_time_ms:.1f} ms ({m.rtf:.1f}x RT)"
+            f"z_RMSE={m.alt_rmse_m:.1f} m | "
+            f"RP={rp_ms:.1f} ms, Py={m.solve_time_ms:.1f} ms, C99={c99.solve_time_ms:.2f} ms "
+            f"({m.c99_speedup_vs_rp:.1f}x vs RP, C99-Py={c99.apogee_agl_m - m.apogee_sim_m:+.2f} m)"
         )
 
     if write_outputs:

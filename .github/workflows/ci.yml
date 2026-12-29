@@ -59,7 +59,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: reference
-          key: nesc-ref-v3
+          key: nesc-ref-v4
 
       - name: Fetch NESC and RocketPy reference data
         run: |
@@ -83,6 +83,9 @@ jobs:
 
       - name: Validate RocketPy real-flight ascents
         run: make rocketpy-validate
+
+      - name: Benchmark RocketPy vs Rumoca Monte Carlo (CPU)
+        run: make rocketpy-mc
 
       - name: Run pytest suite
         run: pytest -v --junitxml=results/junit.xml

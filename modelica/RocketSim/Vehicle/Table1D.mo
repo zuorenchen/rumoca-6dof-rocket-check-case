@@ -19,7 +19,7 @@ package Table1D "AD-safe clamped uniform-grid 1-D linear interpolation (C, CasAD
     y := 0.0;
     for k in 1:32 loop
       kf := k - 1;
-      d := sqrt((uc - kf) * (uc - kf) + 1.0e-24);
+      d := abs(uc - kf);
       w := if d < 1.0 then 1.0 - d else 0.0;
       y := y + y_tab[k] * w;
     end for;
@@ -43,7 +43,7 @@ package Table1D "AD-safe clamped uniform-grid 1-D linear interpolation (C, CasAD
     y := 0.0;
     for k in 1:64 loop
       kf := k - 1;
-      d := sqrt((uc - kf) * (uc - kf) + 1.0e-24);
+      d := abs(uc - kf);
       w := if d < 1.0 then 1.0 - d else 0.0;
       y := y + y_tab[k] * w;
     end for;
@@ -67,7 +67,7 @@ package Table1D "AD-safe clamped uniform-grid 1-D linear interpolation (C, CasAD
     y := 0.0;
     for k in 1:128 loop
       kf := k - 1;
-      d := sqrt((uc - kf) * (uc - kf) + 1.0e-24);
+      d := abs(uc - kf);
       w := if d < 1.0 then 1.0 - d else 0.0;
       y := y + y_tab[k] * w;
     end for;

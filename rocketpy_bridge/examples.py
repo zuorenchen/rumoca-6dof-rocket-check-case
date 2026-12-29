@@ -8,7 +8,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from rocketpy import Environment, Function, Rocket, SolidMotor
+from rocketpy import Environment, Flight, Function, Rocket, SolidMotor
+from rocketpy.stochastic import (
+    StochasticEnvironment,
+    StochasticFlight,
+    StochasticNoseCone,
+    StochasticRailButtons,
+    StochasticRocket,
+    StochasticSolidMotor,
+    StochasticTail,
+    StochasticTrapezoidalFins,
+)
 
 from .fetch_examples import ROCKETPY_REF_DIR, fetch_rocketpy_examples
 
@@ -45,7 +55,10 @@ class RocketPyFlightCase:
 
 
 def _ensure_data(ref_dir: Path) -> Path:
-    if not (ref_dir / "data" / "rockets" / "camoes" / "flight_data.csv").exists():
+    if (
+        not (ref_dir / "data" / "rockets" / "camoes" / "flight_data.csv").exists()
+        or not (ref_dir / "data" / "rockets" / "calisto" / "powerOffDragCurve.csv").exists()
+    ):
         fetch_rocketpy_examples(dest_root=ref_dir)
     return ref_dir
 
@@ -315,19 +328,6 @@ def build_camoes(ref_dir: Path = ROCKETPY_REF_DIR) -> RocketPyFlightCase:
     rocket.add_trapezoidal_fins(4, span=0.155, root_chord=0.185, tip_chord=0.15, position=-1.0866)
     rocket.add_tail(top_radius=0.0715, bottom_radius=0.037, length=0.048, position=-1.2866)
 
-    def _noop_controller(time, sampling_rate, state, state_history, observed_variables, air_brakes):
-        return time, air_brakes.deployment_level
-
-    rocket.add_air_brakes(
-        drag_coefficient_curve=str(d / "rockets" / "camoes" / "drag_airbrakes.csv"),
-        controller_function=_noop_controller,
-        sampling_rate=10,
-        reference_area=None,
-        clamp=True,
-        override_rocket_drag=True,
-        name="Air Brakes",
-    )
-
     act_data = np.loadtxt(d / "rockets" / "camoes" / "actuation.csv", delimiter=",")
     _, uniq_idx = np.unique(act_data[:, 0], return_index=True)
     act_t = act_data[uniq_idx, 0]
@@ -343,6 +343,20 @@ def build_camoes(ref_dir: Path = ROCKETPY_REF_DIR) -> RocketPyFlightCase:
         if t < t_ab_on or t >= t_ab_off:
             return 0.0
         return float(np.interp(t, act_t_active, act_u_active))
+
+    def _actuation_controller(time, sampling_rate, state, state_history, observed_variables, air_brakes):
+        air_brakes.deployment_level = air_brakes_schedule(float(time))
+        return time, air_brakes.deployment_level
+
+    rocket.add_air_brakes(
+        drag_coefficient_curve=str(d / "rockets" / "camoes" / "drag_airbrakes.csv"),
+        controller_function=_actuation_controller,
+        sampling_rate=10,
+        reference_area=None,
+        clamp=True,
+        override_rocket_drag=True,
+        name="Air Brakes",
+    )
 
     raw = np.loadtxt(d / "rockets" / "camoes" / "flight_data.csv", delimiter=",", skiprows=1)
     raw = raw[raw[:, 0] >= 0.0]
@@ -383,3 +397,154 @@ def build_all_examples(ref_dir: Path = ROCKETPY_REF_DIR) -> list[RocketPyFlightC
         build_cavour(ref_dir),
         build_camoes(ref_dir),
     ]
+
+
+@dataclass
+class CalistoMonteCarloBundle:
+    """RocketPy's official Calisto Monte Carlo example configured for ascent-only CPU benchmarking."""
+
+    environment: Environment
+    motor: SolidMotor
+    rocket: Rocket
+    nominal_flight: Flight
+    stochastic_env: StochasticEnvironment
+    stochastic_rocket: StochasticRocket
+    stochastic_flight: StochasticFlight
+    rail_length: float
+    inclination_mean: float
+    inclination_std: float
+    heading_mean: float
+    heading_std: float
+
+
+def build_calisto_monte_carlo(ref_dir: Path = ROCKETPY_REF_DIR) -> CalistoMonteCarloBundle:
+    """Build RocketPy's official Calisto `monte_carlo_class_usage.ipynb` case (no parachutes, offline wind)."""
+    d = _ensure_data(ref_dir) / "data"
+    env = Environment(latitude=39.389700, longitude=-8.288964, elevation=113, date=(2023, 10, 14, 14))
+    # Deterministic offline wind profile at the Portugal site (avoids GEFS network access and
+    # RocketPy 1.14.0's StochasticEnvironment Reanalysis ensemble_member AttributeError).
+    env.set_atmospheric_model(
+        type="custom_atmosphere",
+        wind_u=[(113, 3.0), (1000, 6.0), (4000, 12.0)],
+        wind_v=[(113, -1.5), (1000, -3.0), (4000, -5.0)],
+    )
+
+    motor = SolidMotor(
+        thrust_source=str(d / "motors" / "cesaroni" / "Cesaroni_M1670.eng"),
+        dry_mass=1.815,
+        dry_inertia=(0.125, 0.125, 0.002),
+        nozzle_radius=33 / 1000,
+        grain_number=5,
+        grain_density=1815,
+        grain_outer_radius=33 / 1000,
+        grain_initial_inner_radius=15 / 1000,
+        grain_initial_height=120 / 1000,
+        grain_separation=5 / 1000,
+        grains_center_of_mass_position=0.397,
+        center_of_dry_mass_position=0.317,
+        nozzle_position=0,
+        burn_time=3.9,
+        throat_radius=11 / 1000,
+        coordinate_system_orientation="nozzle_to_combustion_chamber",
+    )
+
+    rocket = Rocket(
+        radius=127 / 2000,
+        mass=14.426,
+        inertia=(6.321, 6.321, 0.034),
+        power_off_drag=str(d / "rockets" / "calisto" / "powerOffDragCurve.csv"),
+        power_on_drag=str(d / "rockets" / "calisto" / "powerOnDragCurve.csv"),
+        center_of_mass_without_motor=0,
+        coordinate_system_orientation="tail_to_nose",
+    )
+    rail_buttons = rocket.set_rail_buttons(
+        upper_button_position=0.0818,
+        lower_button_position=-0.618,
+        angular_position=45,
+    )
+    rocket.add_motor(motor, position=-1.255)
+    nose_cone = rocket.add_nose(length=0.55829, kind="vonKarman", position=1.278)
+    fin_set = rocket.add_trapezoidal_fins(
+        n=4,
+        root_chord=0.120,
+        tip_chord=0.060,
+        span=0.110,
+        position=-1.04956,
+        cant_angle=0.5,
+        airfoil=(str(d / "airfoils" / "NACA0012-radians.txt"), "radians"),
+    )
+    tail = rocket.add_tail(top_radius=0.0635, bottom_radius=0.0435, length=0.060, position=-1.194656)
+
+    rail_length = 5.0
+    nominal_flight = Flight(
+        rocket=rocket,
+        environment=env,
+        rail_length=rail_length,
+        inclination=84.0,
+        heading=133.0,
+        terminate_on_apogee=True,
+    )
+
+    stochastic_env = StochasticEnvironment(
+        environment=env,
+        wind_velocity_x_factor=(1.0, 0.15),
+        wind_velocity_y_factor=(1.0, 0.15),
+    )
+    stochastic_motor = StochasticSolidMotor(
+        solid_motor=motor,
+        burn_start_time=(0, 0.1, "binomial"),
+        grains_center_of_mass_position=0.001,
+        grain_density=50,
+        grain_separation=1 / 1000,
+        grain_initial_height=1 / 1000,
+        grain_initial_inner_radius=0.375 / 1000,
+        grain_outer_radius=0.375 / 1000,
+        total_impulse=(6500, 1000),
+        throat_radius=0.5 / 1000,
+        nozzle_radius=0.5 / 1000,
+        nozzle_position=0.001,
+    )
+    stochastic_rocket = StochasticRocket(
+        rocket=rocket,
+        radius=0.0127 / 2000,
+        mass=(15.426, 0.5, "normal"),
+        inertia_11=(6.321, 0),
+        inertia_22=0.01,
+        inertia_33=0.01,
+        center_of_mass_without_motor=0,
+    )
+    stochastic_rocket.add_motor(stochastic_motor, position=0.001)
+    stochastic_rocket.add_nose(StochasticNoseCone(nosecone=nose_cone, length=0.001), position=(1.134, 0.001))
+    stochastic_rocket.add_trapezoidal_fins(
+        StochasticTrapezoidalFins(trapezoidal_fins=fin_set, root_chord=0.0005, tip_chord=0.0005, span=0.0005),
+        position=(0.001, "normal"),
+    )
+    stochastic_rocket.add_tail(StochasticTail(tail=tail, top_radius=0.001, bottom_radius=0.001, length=0.001))
+    stochastic_rocket.set_rail_buttons(
+        StochasticRailButtons(rail_buttons=rail_buttons, buttons_distance=0.001),
+        lower_button_position=(0.001, "normal"),
+    )
+    inc_mean, inc_std = 84.7, 1.0
+    hdg_mean, hdg_std = 53.0, 2.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        stochastic_flight = StochasticFlight(
+            flight=nominal_flight,
+            inclination=(inc_mean, inc_std),
+            heading=(hdg_mean, hdg_std),
+        )
+
+    return CalistoMonteCarloBundle(
+        environment=env,
+        motor=motor,
+        rocket=rocket,
+        nominal_flight=nominal_flight,
+        stochastic_env=stochastic_env,
+        stochastic_rocket=stochastic_rocket,
+        stochastic_flight=stochastic_flight,
+        rail_length=rail_length,
+        inclination_mean=inc_mean,
+        inclination_std=inc_std,
+        heading_mean=hdg_mean,
+        heading_std=hdg_std,
+    )

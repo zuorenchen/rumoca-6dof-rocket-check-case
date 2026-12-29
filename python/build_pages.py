@@ -444,6 +444,7 @@ def build_site(
     bench = _load_json(results_dir / "benchmark_metrics.json")
     ato = _load_json(results_dir / "ascent_to_orbit_metrics.json")
     rpy = _load_json(results_dir / "rocketpy_metrics.json")
+    rpy_mc = _load_json(results_dir / "rocketpy_mc_metrics.json")
     plants = _load_json(build_dir / "plants_manifest.json")
     junit = _parse_junit(results_dir / "junit.xml")
     simupy_raw = _load_json(results_dir / "plots" / "simupy_style" / "manifest.json")
@@ -764,6 +765,8 @@ def build_site(
             ])
         body.append("<h3>HIL (C99) &amp; Batched ML/RL (JAX) Benchmarks</h3>")
         body.append(_render_table([("Workload", False), ("Latency / Runtime", True), ("Throughput / RTF", True)], bench_rows))
+    if isinstance(rpy, dict) and any(f.get("rp_solve_time_ms") is not None for f in rpy.get("flights", [])):
+        body.append('<p class="note">See <a href="#rocketpy-runtime">Section 6</a> for RocketPy vs Rumoca ascent-only and Calisto Monte Carlo CPU runtime comparisons.</p>')
 
     # Section 6: RocketPy Real Flights
     body.append('<h2 id="rocketpy">6. RocketPy Real-Flight Ascent Validation</h2>')
@@ -839,6 +842,123 @@ def build_site(
         body.append(_figure("plots/rocketpy_ascent_validation.png", "RocketPy ascent validation", "All 4 RocketPy flights: altitude AGL, vertical velocity/accel vs measured onboard telemetry."))
     if has_plot("plots/rocketpy_camoes_gnss.png"):
         body.append(_figure("plots/rocketpy_camoes_gnss.png", "Camoes GNSS and AirBrakes", "Técnico Camões 3D GNSS ground track vs launch pad, plus recorded AirBrakes deployment and axial drag."))
+
+    if isinstance(rpy, dict) and any(
+        f.get("rp_solve_time_ms") is not None or f.get("c99_solve_time_ms") is not None
+        for f in rpy.get("flights", [])
+    ):
+        body.append('<h3 id="rocketpy-runtime">Ascent-Only Runtime Comparison (CPU, Launch &rarr; Apogee)</h3>')
+        rt_rows = []
+        ext_times = []
+        for f in rpy["flights"]:
+            if isinstance(f.get("extract_time_ms"), (int, float)):
+                ext_times.append(float(f["extract_time_ms"]))
+            d_apo = None
+            if isinstance(f.get("c99_apogee_m"), (int, float)) and isinstance(f.get("apogee_sim_m"), (int, float)):
+                d_apo = float(f["c99_apogee_m"]) - float(f["apogee_sim_m"])
+            spd = f.get("c99_speedup_vs_rp")
+            spd_s = f"<strong>{_fmt(spd, '.1f', '×')}</strong>" if isinstance(spd, (int, float)) else "—"
+            rt_rows.append([
+                (_esc(f["name"]), False),
+                (_fmt(f.get("t_apo_sim_s"), ".2f"), True),
+                (_fmt(f.get("rp_solve_time_ms"), ".1f"), True),
+                (_fmt(f.get("solve_time_ms"), ".1f"), True),
+                (f'<strong>{_fmt(f.get("c99_solve_time_ms"), ".2f")}</strong>', True),
+                (_fmt_rtf(f.get("c99_rtf")), True),
+                (spd_s, True),
+                (_fmt(d_apo, ".2f", signed=True), True),
+            ])
+        body.append(
+            _render_table(
+                [
+                    ("Flight", False),
+                    ("t_apo [s]", True),
+                    ("RocketPy (Py/LSODA) [ms]", True),
+                    ("Rumoca (Py/DOP853) [ms]", True),
+                    ("Rumoca (C99/DOPRI5) [ms]", True),
+                    ("C99 RTF", True),
+                    ("C99 Speedup vs RocketPy", True),
+                    ("C99 vs Py ΔApo [m]", True),
+                ],
+                rt_rows,
+            )
+        )
+        cpu_lbl = f'{rpy.get("cpu_count", "?")} cores ({_esc(rpy.get("cpu_model", "CPU"))})'
+        ext_med = _fmt(sorted(ext_times)[len(ext_times) // 2], ".1f") if ext_times else "—"
+        body.append(
+            f'<p class="note">CPU: {cpu_lbl}. One-time <code>extract_rocketpy_params</code> median: {ext_med} ms/rocket. '
+            "Camões executes the identical <code>actuation.csv</code> AirBrakes schedule in both RocketPy (<code>terminate_on_apogee=True</code>) and Rumoca.</p>"
+        )
+
+    if isinstance(rpy_mc, dict) and rpy_mc.get("modes"):
+        body.append('<h3 id="rocketpy-mc">Monte Carlo Ascent Benchmark — Calisto Example (CPU Only)</h3>')
+        modes = rpy_mc["modes"]
+        mode_order = [
+            "rp_serial",
+            "rp_parallel",
+            "rumoca_hybrid_1core",
+            "rumoca_hybrid_omp",
+            "rumoca_param_1core",
+            "rumoca_param_omp",
+        ]
+        mc_rows = []
+        for mk in mode_order:
+            md = modes.get(mk)
+            if not md:
+                continue
+            cores = int(md.get("cpu_cores", 1))
+            spd_key = "speedup_vs_rp_serial" if cores == 1 else "speedup_vs_rp_parallel"
+            spd_val = md.get(spd_key)
+            if mk in ("rp_serial", "rp_parallel"):
+                spd_s = "1.0× (base)"
+            else:
+                spd_s = f"<strong>{_fmt(spd_val, '.1f', '×')}</strong>" if isinstance(spd_val, (int, float)) else "—"
+            proj_s = _fmt(md.get("projected_1000_s"), ".2f")
+            if int(md.get("n_sims", 0) or 0) != 1000:
+                proj_s = f"{proj_s} (est.)"
+            apo_s = f'{_fmt(md.get("apogee_agl_mean_m"), ".1f")} ± {_fmt(md.get("apogee_agl_std_m"), ".1f")}'
+            mc_rows.append([
+                (_esc(md.get("label", mk)), False),
+                (str(cores), True),
+                (str(md.get("n_sims", "—")), True),
+                (_fmt(md.get("total_wall_s"), ".2f"), True),
+                (_fmt(md.get("ms_per_sim"), ".2f"), True),
+                (_fmt(md.get("sims_per_s"), ".1f"), True),
+                (proj_s, True),
+                (spd_s, True),
+                (apo_s, True),
+            ])
+        body.append(
+            _render_table(
+                [
+                    ("Mode (Ascent Only)", False),
+                    ("CPU Cores", True),
+                    ("Runs (N)", True),
+                    ("Total Wall [s]", True),
+                    ("Per-Sim [ms]", True),
+                    ("Throughput [sims/s]", True),
+                    ("1,000-Sim Wall [s]", True),
+                    ("Speedup vs RocketPy", True),
+                    ("Apogee AGL Mean ± 1σ [m]", True),
+                ],
+                mc_rows,
+            )
+        )
+        hyb_1 = modes.get("rumoca_hybrid_1core", {})
+        hyb_omp = modes.get("rumoca_hybrid_omp", {})
+        hyb_note = ""
+        if hyb_1.get("sample_wall_s") is not None:
+            hyb_note = (
+                f' Hybrid row splits into {_fmt(hyb_1.get("sample_wall_s"), ".2f")} s Python <code>Stochastic*</code> sampling/extraction '
+                f'+ {_fmt(hyb_1.get("solve_wall_s"), ".3f")} s C99 solve (1c) / {_fmt(hyb_omp.get("solve_wall_s"), ".3f")} s ({hyb_omp.get("cpu_cores", "?")}c OpenMP).'
+            )
+        body.append(
+            '<p class="note">Official RocketPy Calisto example (<code>Cesaroni M1670</code>, Portugal site, deterministic offline wind profile, no parachutes, <code>terminate_on_apogee=True</code>). '
+            "1,000-sim wall times marked <code>(est.)</code> are linearly scaled from measured <code>N</code> runs; the OpenMP parametric C99 row executes all 1,000 simulations."
+            f"{hyb_note}</p>"
+        )
+    if has_plot("plots/rocketpy_mc_benchmark.png"):
+        body.append(_figure("plots/rocketpy_mc_benchmark.png", "RocketPy vs Rumoca Monte Carlo benchmark", "Ascent-only per-flight CPU runtime (log scale), Calisto MC apogee distribution, and horizontal apogee dispersion."))
 
     # Section 7: Ascent-to-Orbit
     body.append('<h2 id="ascent-to-orbit">7. Two-Stage Rocket Ascent-to-Orbit Verification (RocketPlant6DOF)</h2>')

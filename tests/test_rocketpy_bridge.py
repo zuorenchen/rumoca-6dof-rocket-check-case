@@ -22,10 +22,18 @@ if str(REPO_ROOT / "python") not in sys.path:
 from c_plant_wrapper import CPlant
 from ic_builder import build_eci_ic
 
+from rocketpy_bridge.c_runner import (
+    RocketPyCRunner,
+    build_c99_config_from_extracted,
+    run_ascent_c99,
+    run_monte_carlo_c99,
+)
 from rocketpy_bridge.examples import (
     build_all_examples,
     build_bella_lui,
+    build_calisto_monte_carlo,
     build_camoes,
+    build_cavour,
     build_ndrt_2020,
 )
 from rocketpy_bridge.extractor import extract_rocketpy_params
@@ -153,3 +161,70 @@ def test_four_real_flight_ascents_and_airbrakes_effect() -> None:
         air_brakes_schedule=None,
     )
     assert fl_on.apogee_agl < fl_off.apogee_agl - 10.0
+
+
+def test_c99_ascent_matches_python_dop853_and_airbrakes() -> None:
+    plant = CPlant.from_build("rocketpy")
+    runner = RocketPyCRunner()
+    for case in (build_bella_lui(), build_cavour(), build_camoes()):
+        ext = extract_rocketpy_params(case.rocket, case.environment, rail_length=case.rail_length)
+        fl_py = RumocaAscentFlight(
+            case.rocket,
+            case.environment,
+            case.rail_length,
+            case.inclination,
+            case.heading,
+            max_time=45.0,
+            air_brakes_schedule=case.air_brakes_schedule,
+            coast_knots=case.coast_knots,
+            plant=plant,
+        )
+        c99 = run_ascent_c99(
+            ext,
+            rail_length=case.rail_length,
+            inclination=case.inclination,
+            heading=case.heading,
+            max_time=45.0,
+            air_brakes_schedule=case.air_brakes_schedule,
+            coast_knots=case.coast_knots,
+            n_warmup=1,
+            n_repeats=3,
+            runner=runner,
+            plant=plant,
+        )
+        assert c99.reached_apogee
+        assert abs(c99.apogee_agl_m - fl_py.apogee_agl) < 1.0, (
+            f"{case.name}: C99 apogee {c99.apogee_agl_m:.2f} vs Py {fl_py.apogee_agl:.2f}"
+        )
+        assert abs(c99.apogee_time_s - fl_py.apogee_time) < 0.05
+        assert c99.solve_time_ms < fl_py.solve_time_s * 1000.0
+
+
+def test_c99_monte_carlo_openmp_matches_serial() -> None:
+    plant = CPlant.from_build("rocketpy")
+    runner = RocketPyCRunner()
+    bundle = build_calisto_monte_carlo()
+    ext_nom = extract_rocketpy_params(bundle.rocket, bundle.environment, rail_length=bundle.rail_length)
+    p_base = plant.make_params(ext_nom.params)
+
+    rng = np.random.default_rng(7)
+    n_sims = 8
+    p_batch = np.broadcast_to(p_base, (n_sims, plant.p_len)).copy()
+    s_mass = plant.p_slot("mot_mass_tab")
+    p_batch[:, s_mass : s_mass + 64] += rng.normal(0.0, 0.3, size=(n_sims, 1))
+    cfgs = [
+        build_c99_config_from_extracted(
+            ext_nom,
+            rail_length=bundle.rail_length,
+            inclination=float(rng.normal(bundle.inclination_mean, bundle.inclination_std)),
+            heading=float(rng.normal(bundle.heading_mean, bundle.heading_std)),
+            max_time=60.0,
+        )
+        for _ in range(n_sims)
+    ]
+
+    _, res_1 = run_monte_carlo_c99(p_batch, cfgs, n_threads=1, runner=runner)
+    _, res_2 = run_monte_carlo_c99(p_batch, cfgs, n_threads=2, runner=runner)
+    apos_1 = np.array([r.apogee_agl_m for r in res_1], dtype=np.float64)
+    apos_2 = np.array([r.apogee_agl_m for r in res_2], dtype=np.float64)
+    np.testing.assert_allclose(apos_1, apos_2, rtol=0.0, atol=1.0e-12)
