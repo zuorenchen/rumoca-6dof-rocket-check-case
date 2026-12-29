@@ -201,7 +201,9 @@ def test_c99_ascent_matches_python_lsoda_and_airbrakes() -> None:
             f"{case.name}: C99 apogee {c99.apogee_agl_m:.2f} vs Py {fl_py.apogee_agl:.2f}"
         )
         assert abs(c99.apogee_time_s - fl_py.apogee_time) < 0.05
-        assert c99.solve_time_ms < fl_py.solve_time_s * 1000.0
+        assert c99.solve_time_ms > 0.0
+        # c99.solve_time_ms includes rail + free-flight; compare apples-to-apples with Python rail + solve.
+        assert c99.solve_time_ms < (fl_py.rail_time_s + fl_py.solve_time_s) * 1000.0
 
 
 def test_rumoca_flight_explicit_dop853_override() -> None:
