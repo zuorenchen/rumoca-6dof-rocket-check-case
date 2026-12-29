@@ -1,10 +1,10 @@
 reference/
 build/
 results/*.csv
+results/*.json
 results/junit.xml
 results/ci_summary.md
-results/sim_timings.json
-results/plots/simupy_style/
+results/plots/
 __pycache__/
 *.py[cod]
 .pytest_cache/

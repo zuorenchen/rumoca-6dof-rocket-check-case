@@ -90,6 +90,9 @@ jobs:
       - name: Run HIL (C99) and ML (JAX) benchmarks
         run: python3 python/benchmark.py --c-runs 50 --markdown-summary "$GITHUB_STEP_SUMMARY"
 
+      - name: Build static validation site for GitHub Pages
+        run: python3 python/build_pages.py --output-dir build/site
+
       - name: Upload validation plots, test results, and generated code
         if: always()
         uses: actions/upload-artifact@v4
@@ -98,9 +101,17 @@ jobs:
           retention-days: 14
           path: |
             results/plots/
-            results/rocketpy_validation_report.md
+            results/*.json
             results/junit.xml
             build/c_rocket/
             build/c_rocketpy/
             build/casadi/
             build/jax/
+
+      - name: Upload GitHub Pages site bundle
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pages-site
+          retention-days: 7
+          path: build/site

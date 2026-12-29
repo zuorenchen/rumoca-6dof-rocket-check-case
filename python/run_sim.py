@@ -568,7 +568,14 @@ def main() -> None:
         res = run_passive_case(cid)
         timings[cid] = _timing_entry(res)
     c17 = run_case17(k_jet=0.5, out_name="case17_rumoca.csv")
-    timings["Atmos_17"] = _timing_entry(c17)
+    timings["Atmos_17"] = {
+        **_timing_entry(c17),
+        "events": {
+            "t_bo1": c17["t_bo1"],
+            "t_stage": c17["t_stage"],
+            "t_bo2": c17["t_bo2"],
+        },
+    }
     orb_plant = CPlant.from_build("orbital")
     for spec in ORBITAL_CASES:
         ores = run_orbital_case(spec, orb_plant)

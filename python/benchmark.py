@@ -114,6 +114,54 @@ def _append_markdown_summary(path: Path, c_out: str, jres: dict[str, float] | No
         fp.write("\n".join(lines) + "\n")
 
 
+def _write_metrics_json(path: Path, c_out: str, jres: dict[str, float] | None, jerr: str | None) -> None:
+    import json
+
+    m_flight = re.search(r"Benchmark \((\d+) runs, no I/O\):\s*([0-9.]+)\s*ms / 200s flight \(([0-9.]+)x realtime\)", c_out)
+    m_rhs = re.search(r"Single RHS latency:\s*([0-9.]+)\s*ns/call", c_out)
+    m_ev = re.search(r"Events:\s*t_bo1=([0-9.]+)\s*s,\s*t_stage=([0-9.]+)\s*s,\s*t_bo2=([0-9.]+)\s*s", c_out)
+
+    c99_data: dict[str, object] = {
+        "rhs_ns": float(m_rhs.group(1)) if m_rhs else None,
+        "rhs_mcalls_s": (1e3 / float(m_rhs.group(1))) if m_rhs else None,
+        "c_runs": int(m_flight.group(1)) if m_flight else None,
+        "flight_ms": float(m_flight.group(2)) if m_flight else None,
+        "flight_rtf": float(m_flight.group(3)) if m_flight else None,
+        "events": (
+            {
+                "t_bo1": float(m_ev.group(1)),
+                "t_stage": float(m_ev.group(2)),
+                "t_bo2": float(m_ev.group(3)),
+            }
+            if m_ev
+            else None
+        ),
+    }
+    jax_data: dict[str, object] = (
+        {
+            "batch_size": int(jres["batch_size"]),
+            "n_steps": int(jres["n_steps"]),
+            "wall_ms": float(jres["wall_s"] * 1000.0),
+            "env_steps_per_s": float(jres["env_steps_per_s"]),
+            "agg_rtf": float(jres["agg_rtf"]),
+            "finite": bool(jres["finite"]),
+            "error": None,
+        }
+        if jres is not None
+        else {
+            "batch_size": None,
+            "n_steps": None,
+            "wall_ms": None,
+            "env_steps_per_s": None,
+            "agg_rtf": None,
+            "finite": False,
+            "error": jerr,
+        }
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"c99": c99_data, "jax": jax_data}, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+
+
 def main() -> None:
     import argparse
 
@@ -121,6 +169,11 @@ def main() -> None:
     parser.add_argument("--c-runs", type=int, default=200, help="Number of C99 200 s flights to average.")
     parser.add_argument("--jax-batch", type=int, default=1024, help="JAX batch size for vmap+jit rollout.")
     parser.add_argument("--markdown-summary", default="", help="Append Markdown benchmark summary to this file.")
+    parser.add_argument(
+        "--json-out",
+        default=str(REPO_ROOT / "results" / "benchmark_metrics.json"),
+        help="Write benchmark metrics JSON to this path (empty string disables).",
+    )
     args = parser.parse_args()
 
     print("=== Pure C99 Benchmark (HIL / Monte Carlo) ===")
@@ -140,6 +193,9 @@ def main() -> None:
     except (ImportError, RuntimeError, ValueError, OSError) as e:
         jerr = str(e)
         print(f"  JAX benchmark error: {jerr}")
+
+    if args.json_out:
+        _write_metrics_json(Path(args.json_out), c_out, jres, jerr)
 
     if args.markdown_summary:
         _append_markdown_summary(Path(args.markdown_summary), c_out, jres, jerr)

@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+import argparse
+import importlib.metadata
+import json
 import math
 import sys
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import matplotlib
@@ -17,6 +20,10 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+if str(REPO_ROOT / "python") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "python"))
+
+from ic_builder import lla_to_ecef, ned_to_eci_dcm
 
 from rocketpy_bridge.examples import (
     MeasuredAscent,
@@ -26,7 +33,9 @@ from rocketpy_bridge.examples import (
 from rocketpy_bridge.rumoca_flight import RumocaAscentFlight
 
 REPORT_PATH = REPO_ROOT / "results" / "rocketpy_validation_report.md"
+METRICS_JSON_PATH = REPO_ROOT / "results" / "rocketpy_metrics.json"
 PLOT_PATH = REPO_ROOT / "results" / "plots" / "rocketpy_ascent_validation.png"
+CAMOES_PLOT_PATH = REPO_ROOT / "results" / "plots" / "rocketpy_camoes_gnss.png"
 
 
 @dataclass
@@ -276,8 +285,113 @@ def make_comparison_plot(
     plt.close(fig)
 
 
+def make_camoes_gnss_plot(
+    case: RocketPyFlightCase,
+    flight: RumocaAscentFlight,
+    metrics: AscentMetrics,
+    plot_path: Path = CAMOES_PLOT_PATH,
+) -> None:
+    """Plot Camões 3D GNSS ground track (E/N vs pad) and AirBrakes deployment + axial drag."""
+    plot_path.parent.mkdir(parents=True, exist_ok=True)
+    fig, axes = plt.subplots(1, 2, figsize=(12.5, 5.2), constrained_layout=True)
+    fig.suptitle(f"{case.name} — GNSS Ground Track & AirBrakes External Aero Injection", fontsize=13, fontweight="bold")
+
+    # Left panel: local EN ground track relative to launch pad (exact WGS-84 projection)
+    ax = axes[0]
+    lat0 = math.radians(flight.extracted.lat_deg)
+    lon0 = math.radians(flight.extracted.lon_deg)
+    alt0 = flight.extracted.elevation_m
+    r_pad = lla_to_ecef(lat0, lon0, alt0, spherical_earth=flight.use_spherical_earth)
+    C_in0 = ned_to_eci_dcm(lat0, lon0)
+
+    def to_en(lats_deg: np.ndarray, lons_deg: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        east = np.zeros(len(lats_deg), dtype=np.float64)
+        north = np.zeros(len(lats_deg), dtype=np.float64)
+        for i, (la, lo) in enumerate(zip(lats_deg, lons_deg, strict=False)):
+            r_pt = lla_to_ecef(math.radians(float(la)), math.radians(float(lo)), alt0, spherical_earth=flight.use_spherical_earth)
+            ned = C_in0.T @ (r_pt - r_pad)
+            north[i] = float(ned[0])
+            east[i] = float(ned[1])
+        return east, north
+
+    e_sim, n_sim = to_en(flight.lat_deg, flight.lon_deg)
+    ax.plot(e_sim, n_sim, color="#1f77b4", lw=2.0, label="Rumoca 6-DoF")
+    ax.scatter([0.0], [0.0], color="black", marker="^", s=60, zorder=5, label="Launch pad")
+    ax.scatter([e_sim[-1]], [n_sim[-1]], color="#1f77b4", marker="o", s=55, zorder=5, label="Rumoca apogee")
+
+    if case.measured.gnss_lat is not None and case.measured.gnss_lon is not None:
+        e_gnss, n_gnss = to_en(case.measured.gnss_lat, case.measured.gnss_lon)
+        ax.plot(e_gnss, n_gnss, "k--", lw=1.6, label="Measured GNSS (12 sat)")
+        ax.scatter([e_gnss[-1]], [n_gnss[-1]], color="#d62728", marker="x", s=65, lw=2.0, zorder=5, label="GNSS apogee")
+
+    ax.set_xlabel("East from Pad [m]")
+    ax.set_ylabel("North from Pad [m]")
+    ax.set_title("Horizontal Ascent Track (Launch → Apogee)", fontsize=11, fontweight="bold")
+    ax.set_aspect("equal", adjustable="datalim")
+    ax.grid(True, alpha=0.3)
+    if metrics.gnss_horiz_rmse_m is not None:
+        ax.text(
+            0.03,
+            0.04,
+            f"Horiz RMSE: {metrics.gnss_horiz_rmse_m:.1f} m\nApogee offset: {metrics.gnss_apo_err_m:.1f} m",
+            transform=ax.transAxes,
+            fontsize=8.5,
+            bbox={"boxstyle": "round,pad=0.3", "facecolor": "white", "alpha": 0.88, "edgecolor": "#cccccc"},
+        )
+    ax.legend(loc="best", fontsize=8)
+
+    # Right panel: AirBrakes deployment schedule + total body axial drag magnitude
+    ax = axes[1]
+    t_arr = flight.t
+    if case.air_brakes_schedule is not None:
+        deploy = np.array([float(case.air_brakes_schedule(float(ti))) for ti in t_arr], dtype=np.float64)
+    else:
+        deploy = np.zeros_like(t_arr)
+    drag_n = np.abs(flight.F_aero_b[:, 0])
+
+    l1 = ax.step(t_arr, deploy, where="post", color="#2ca02c", lw=1.8, label="AirBrakes deploy (actuation.csv)")
+    ax.set_xlabel("Time [s]")
+    ax.set_ylabel("Deployment Level [0–1]", color="#2ca02c")
+    ax.set_ylim(-0.05, 1.15)
+    ax.tick_params(axis="y", labelcolor="#2ca02c")
+    ax.grid(True, alpha=0.3)
+    ax.set_title("AirBrakes Actuation & Axial Drag (F_aero_ext_bx)", fontsize=11, fontweight="bold")
+
+    ax2 = ax.twinx()
+    ax2.grid(False)
+    l2 = ax2.plot(t_arr, drag_n, color="#ff7f0e", lw=1.8, label="Total Axial Drag |F_aero_x| [N]")
+    ax2.set_ylabel("Axial Drag Force [N]", color="#ff7f0e")
+    ax2.tick_params(axis="y", labelcolor="#ff7f0e")
+    lines = l1 + l2
+    ax.legend(lines, [ln.get_label() for ln in lines], loc="upper right", fontsize=8)
+
+    fig.savefig(plot_path, dpi=150)
+    plt.close(fig)
+
+
+def _clean_json(val: object) -> object:
+    if isinstance(val, float):
+        return val if math.isfinite(val) else None
+    if isinstance(val, dict):
+        return {k: _clean_json(v) for k, v in val.items()}
+    if isinstance(val, list):
+        return [_clean_json(v) for v in val]
+    return val
+
+
+def write_metrics_json(metrics: list[AscentMetrics], json_path: Path = METRICS_JSON_PATH) -> None:
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = _clean_json({
+        "rocketpy_version": importlib.metadata.version("rocketpy"),
+        "flights": [asdict(m) for m in metrics],
+    })
+    json_path.write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+
+
 def run_validation(
     write_outputs: bool = True,
+    json_out: Path | None = METRICS_JSON_PATH,
+    markdown_out: Path | None = None,
 ) -> list[tuple[RocketPyFlightCase, RumocaAscentFlight, AscentMetrics]]:
     """Build and simulate all 4 official RocketPy flights on Rumoca 6-DoF."""
     cases = build_all_examples()
@@ -303,11 +417,35 @@ def run_validation(
         )
 
     if write_outputs:
-        write_report([r[2] for r in results])
+        metrics_list = [r[2] for r in results]
         make_comparison_plot(results)
-        print(f"[rocketpy-validate] wrote {REPORT_PATH.relative_to(REPO_ROOT)} and {PLOT_PATH.relative_to(REPO_ROOT)}")
+        camoes_entry = next((r for r in results if r[0].key == "camoes"), None)
+        if camoes_entry is not None:
+            make_camoes_gnss_plot(*camoes_entry)
+        if json_out is not None:
+            write_metrics_json(metrics_list, json_out)
+        if markdown_out is not None:
+            write_report(metrics_list, markdown_out)
+        print(f"[rocketpy-validate] wrote plots to {PLOT_PATH.parent.relative_to(REPO_ROOT)}"
+              + (f" and {json_out.relative_to(REPO_ROOT)}" if json_out is not None and json_out.is_relative_to(REPO_ROOT) else ""))
     return results
 
 
 if __name__ == "__main__":
-    run_validation(write_outputs=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--json-out",
+        default=str(METRICS_JSON_PATH),
+        help="Write RocketPy validation metrics JSON to this path (empty string disables).",
+    )
+    parser.add_argument(
+        "--markdown-out",
+        default="",
+        help="Optional path to also write a standalone Markdown validation report.",
+    )
+    cli_args = parser.parse_args()
+    run_validation(
+        write_outputs=True,
+        json_out=Path(cli_args.json_out) if cli_args.json_out else None,
+        markdown_out=Path(cli_args.markdown_out) if cli_args.markdown_out else None,
+    )

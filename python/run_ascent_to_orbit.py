@@ -326,7 +326,38 @@ def make_ascent_to_orbit_plot(nom: dict[str, Any], orb: dict[str, Any], out_path
     plt.close(fig)
 
 
+def _clean_num(val: float | None) -> float | None:
+    if val is None:
+        return None
+    f = float(val)
+    return f if math.isfinite(f) else None
+
+
+def _summarize_run(res: dict[str, Any]) -> dict[str, Any]:
+    bo = {k: _clean_num(v) for k, v in res["burnout_elements"].items()}
+    return {
+        "pitch_deg": _clean_num(res["pitch_deg"]),
+        "coast_s": _clean_num(res["coast_s"]),
+        "t_bo1": _clean_num(res["t_bo1"]),
+        "t_stage": _clean_num(res["t_stage"]),
+        "t_bo2": _clean_num(res["t_bo2"]),
+        "burnout_elements": bo,
+        "impacted": bool(res["impacted"]),
+        "t_impact": _clean_num(res["t_impact"]),
+        "n_orbits": _clean_num(res["n_orbits"]),
+        "min_orb_alt_km": _clean_num(res["min_orb_alt_km"]),
+        "max_orb_alt_km": _clean_num(res["max_orb_alt_km"]),
+        "rel_e_j2_drift": _clean_num(res["rel_e_j2_drift"]),
+        "rel_h_drift": _clean_num(res["rel_h_drift"]),
+        "max_q_err_orb": _clean_num(res["max_q_err_orb"]),
+        "solve_ms": _clean_num(res["solve_ms"]),
+        "solve_rtf": _clean_num(res["solve_rtf"]),
+    }
+
+
 def main() -> None:
+    import json
+
     parser = argparse.ArgumentParser(description="Run two-stage rocket ascent-to-orbit continuation simulation.")
     parser.add_argument("--pitch-deg", type=float, default=54.0, help="Orbital launch initial pitch [deg].")
     parser.add_argument("--coast-s", type=float, default=160.0, help="Orbital launch S1-to-S2 coast duration [s].")
@@ -343,6 +374,11 @@ def main() -> None:
         default=PLOTS_DIR / "ascent_to_orbit.png",
         help="Output PNG path for the comparison/diagnostics figure.",
     )
+    parser.add_argument(
+        "--json-out",
+        default=str(RESULTS_DIR / "ascent_to_orbit_metrics.json"),
+        help="Output JSON metrics path (empty string disables).",
+    )
     args = parser.parse_args()
 
     plant = CPlant.from_build("rocket")
@@ -352,6 +388,11 @@ def main() -> None:
     )
     write_trajectory_csv(args.csv, orb)
     make_ascent_to_orbit_plot(nom, orb, args.plot)
+    if args.json_out:
+        jpath = Path(args.json_out)
+        jpath.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"nominal": _summarize_run(nom), "orbital": _summarize_run(orb)}
+        jpath.write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
     bo_nom = nom["burnout_elements"]
     bo_orb = orb["burnout_elements"]

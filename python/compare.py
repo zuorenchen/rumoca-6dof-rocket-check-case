@@ -78,6 +78,64 @@ def pos_err_ft(a: dict[str, np.ndarray], b: dict[str, np.ndarray]) -> tuple[np.n
     return t, np.sqrt(dx * dx + dy * dy + dz * dz)
 
 
+PASSIVE_DESCRIPTIONS: dict[str, str] = {
+    "Atmos_01": "Dropped sphere, dragless",
+    "Atmos_02": "Tumbling brick, no damping",
+    "Atmos_03": "Tumbling brick, damped",
+    "Atmos_04": "Sphere drop, round, non-rot, 1/r²",
+    "Atmos_05": "Sphere drop, round, rot, 1/r²",
+    "Atmos_06": "Dropped sphere, CD=0.1, WGS-84",
+    "Atmos_07": "Steady wind (+20 ft/s E)",
+    "Atmos_08": "2D wind shear (-20 ft/s + 0.003 h)",
+    "Atmos_09": "Eastward cannonball",
+    "Atmos_10": "Northward cannonball / Coriolis",
+}
+
+ORBITAL_DESCRIPTIONS: dict[str, str] = {
+    "Orbit_02": "2-body propagation, ISS",
+    "Orbit_03A": "4×4 GEM-T1 gravity, ISS",
+    "Orbit_03B": "8×8 GEM-T1 gravity, ISS",
+    "Orbit_04": "Sun/Moon 3rd-body, ISS",
+    "Orbit_05A": "MET, min solar (F10.7=70, Ap=0)",
+    "Orbit_05B": "MET, mean solar (F10.7=128.8, Ap=15.7)",
+    "Orbit_05C": "MET, max solar (F10.7=250, Ap=25)",
+    "Orbit_06A": "Sphere drag, fixed ρ=1.4e-12",
+    "Orbit_06B": "Sphere drag, dynamic MET",
+    "Orbit_06C": "Plane-change pulse (-29 kN Y)",
+    "Orbit_06D": "Escape pulse to 105,600 km (+66.4 kN X)",
+    "Orbit_07A": "Ellip, 4×4 + 3rd-body",
+    "Orbit_07B": "Ellip, 8×8 + 3rd-body",
+    "Orbit_07C": "Ellip, 4×4 + 3rd-body + MET drag",
+    "Orbit_07D": "Ellip, 8×8 + 3rd-body + MET drag",
+    "Orbit_08A": "ISS torque-free, zero inertial rate",
+    "Orbit_08B": "ISS torque-free, zero LVLH rate",
+    "Orbit_09A": "ISS +10 N·m X torque, zero inertial",
+    "Orbit_09B": "ISS +10 N·m X torque, zero LVLH",
+    "Orbit_09C": "ISS +10 N, +10 N·m X, zero inertial",
+    "Orbit_09D": "ISS +10 N, +10 N·m X, zero LVLH",
+    "Orbit_10A": "GG cylinder, circ, zero LVLH rate",
+    "Orbit_10B": "GG cylinder, circ, +0.01°/s pitch",
+    "Orbit_10C": "GG cylinder, ellip, zero LVLH rate",
+    "Orbit_10D": "GG cylinder, ellip, +0.01°/s pitch",
+    "Orbit_11": "Full ISS: 8×8 + 3B + MET drag + GG",
+}
+
+
+def vel_err_fps(a: dict[str, np.ndarray], b: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray | None]:
+    """Return (t_common, 3D ECI velocity difference [ft/s]) evaluated on a's timestamps."""
+    vcols = ("eiVelocity_ft_s_X", "eiVelocity_ft_s_Y", "eiVelocity_ft_s_Z")
+    ta, tb = a["time"], b["time"]
+    t_max = min(ta[-1], tb[-1])
+    mask = ta <= t_max + 1e-9
+    t = ta[mask]
+    if not all(c in a and c in b for c in vcols):
+        return t, None
+    dvx = a[vcols[0]][mask] - interp_series(t, tb, b[vcols[0]])
+    dvy = a[vcols[1]][mask] - interp_series(t, tb, b[vcols[1]])
+    dvz = a[vcols[2]][mask] - interp_series(t, tb, b[vcols[2]])
+    return t, np.sqrt(dvx * dvx + dvy * dvy + dvz * dvz)
+
+
 def angle_diff_deg(a_deg: np.ndarray, b_deg: np.ndarray) -> np.ndarray:
     """Trigonometric wrapped angle difference (NASA Vol. II Eq. 37) in degrees."""
     a = np.radians(a_deg)
@@ -101,6 +159,9 @@ def compare_passive_case(case_id: str) -> dict[str, Any]:
     for sp in sim_csvs:
         ref = load_csv(sp)
         t, dr = pos_err_ft(ref, ours)
+        _, dv = vel_err_fps(ref, ours)
+        final_vel = float(dv[-1]) if dv is not None else math.nan
+        max_vel = float(np.nanmax(dv)) if dv is not None else math.nan
         alt_err = np.abs(ref["altitudeMsl_ft"][: t.size] - interp_series(t, ours["time"], ours["altitudeMsl_ft"]))
         max_eul = math.nan
         if all(c in ref and c in ours for c in eul_cols):
@@ -120,6 +181,8 @@ def compare_passive_case(case_id: str) -> dict[str, Any]:
             "sim": sp.stem,
             "final_pos_err_ft": float(dr[-1]),
             "max_pos_err_ft": float(np.nanmax(dr)),
+            "final_vel_err_fps": final_vel,
+            "max_vel_err_fps": max_vel,
             "max_alt_err_ft": float(np.nanmax(alt_err)),
             "max_euler_err_deg": max_eul,
             "max_rate_err_deg_s": max_rate,
@@ -140,6 +203,9 @@ def compare_case17() -> dict[str, Any]:
     _, dr_c_04 = pos_err_ft(sim04, ours_c)
     _, dr_05_04 = pos_err_ft(sim04, sim05)
     _, dr_py_c = pos_err_ft(ours_py, ours_c)
+    _, dv_py_04 = vel_err_fps(sim04, ours_py)
+    _, dv_c_04 = vel_err_fps(sim04, ours_c)
+    _, dv_05_04 = vel_err_fps(sim04, sim05)
 
     def max_diff(col: str, ref: dict[str, np.ndarray], src: dict[str, np.ndarray]) -> tuple[float, float]:
         d = ref[col] - interp_series(ref["time"], src["time"], src[col])
@@ -158,6 +224,13 @@ def compare_case17() -> dict[str, Any]:
             "py_vs_04": max_diff(col, sim04, ours_py),
             "c_vs_04": max_diff(col, sim04, ours_c),
             "05_vs_04": max_diff(col, sim04, sim05),
+        }
+
+    if dv_py_04 is not None and dv_c_04 is not None and dv_05_04 is not None:
+        col_report["eiVelocity_3d_ft_s"] = {
+            "py_vs_04": (float(np.nanmax(dv_py_04)), float(dv_py_04[-1])),
+            "c_vs_04": (float(np.nanmax(dv_c_04)), float(dv_c_04[-1])),
+            "05_vs_04": (float(np.nanmax(dv_05_04)), float(dv_05_04[-1])),
         }
 
     # Phase-wise peak 3D position error [ft]
@@ -186,6 +259,9 @@ def compare_case17() -> dict[str, Any]:
         "dr_c_04": dr_c_04,
         "dr_05_04": dr_05_04,
         "dr_py_c": dr_py_c,
+        "dv_py_04": dv_py_04,
+        "dv_c_04": dv_c_04,
+        "dv_05_04": dv_05_04,
         "col_report": col_report,
         "phases": phases,
     }
@@ -392,10 +468,23 @@ def compare_orbital_case(case_id: str) -> dict[str, Any]:
             if np.any(valid):
                 med_temp_err_k = float(np.median(np.abs(t_our[valid] - t_ref[valid])))
 
+        final_vel_mps = math.nan
+        max_vel_mps = math.nan
+        vcols = ("eiVelocity_m_s_X", "eiVelocity_m_s_Y", "eiVelocity_m_s_Z")
+        if all(c in ref and c in ours for c in vcols):
+            vx = ref[vcols[0]][mask] - interp_series(t, ours["time"], ours[vcols[0]])
+            vy = ref[vcols[1]][mask] - interp_series(t, ours["time"], ours[vcols[1]])
+            vz = ref[vcols[2]][mask] - interp_series(t, ours["time"], ours[vcols[2]])
+            dv = np.sqrt(vx * vx + vy * vy + vz * vz)
+            final_vel_mps = float(dv[-1])
+            max_vel_mps = float(np.nanmax(dv))
+
         metrics.append({
             "sim": sp.stem,
             "final_eci_err_m": float(dr_eci[-1]),
             "max_eci_err_m": float(np.nanmax(dr_eci)),
+            "final_vel_err_mps": final_vel_mps,
+            "max_vel_err_mps": max_vel_mps,
             "max_ecef_err_m": max_ecef,
             "max_eul_err_deg": max_eul_deg,
             "max_rate_err_deg_s": max_rate_deg_s,
@@ -471,6 +560,147 @@ def make_orbital_plot(orb_res: list[dict[str, Any]]) -> None:
     plt.close(fig)
 
 
+def _clean_json(val: Any) -> Any:
+    if isinstance(val, float):
+        return val if math.isfinite(val) else None
+    if isinstance(val, dict):
+        return {k: _clean_json(v) for k, v in val.items()}
+    if isinstance(val, (list, tuple)):
+        return [_clean_json(v) for v in val]
+    return val
+
+
+def _write_metrics_json(
+    path: Path,
+    passive_res: list[dict[str, Any]],
+    c17: dict[str, Any],
+    orb_res: list[dict[str, Any]],
+    timings: dict[str, dict[str, Any]],
+) -> None:
+    import json
+
+    passive_rows = []
+    for entry in passive_res:
+        cid = entry["case"]
+        sims = entry["sims"]
+        sim04 = next((s for s in sims if s["sim"].endswith("sim_04")), sims[0])
+        fin_errs = [s["final_pos_err_ft"] for s in sims]
+        t_entry = timings.get(cid, {})
+        passive_rows.append({
+            "case_id": cid,
+            "description": PASSIVE_DESCRIPTIONS.get(cid, ""),
+            "n_sims": len(sims),
+            "final_pos_err_ft": sim04["final_pos_err_ft"],
+            "max_pos_err_ft": sim04["max_pos_err_ft"],
+            "max_vel_err_fps": sim04["max_vel_err_fps"],
+            "max_alt_err_ft": sim04["max_alt_err_ft"],
+            "max_euler_err_deg": sim04["max_euler_err_deg"],
+            "max_rate_err_deg_s": sim04["max_rate_err_deg_s"],
+            "ensemble_best_ft": float(min(fin_errs)),
+            "ensemble_median_ft": float(np.median(fin_errs)),
+            "solve_ms": t_entry.get("solve_ms"),
+            "solve_rtf": t_entry.get("solve_rtf"),
+        })
+
+    c17_t = timings.get("Atmos_17", {})
+    c17_cols = {
+        col: {
+            "py_max": d["py_vs_04"][0],
+            "py_end": d["py_vs_04"][1],
+            "c_max": d["c_vs_04"][0],
+            "c_end": d["c_vs_04"][1],
+            "sim05_max": d["05_vs_04"][0],
+            "sim05_end": d["05_vs_04"][1],
+        }
+        for col, d in c17["col_report"].items()
+    }
+    dv_py = c17.get("dv_py_04")
+    dv_c = c17.get("dv_c_04")
+    dv_05 = c17.get("dv_05_04")
+    case17_obj = {
+        "final_pos_err_ft": {
+            "py": float(c17["dr_py_04"][-1]),
+            "c": float(c17["dr_c_04"][-1]),
+            "sim05": float(c17["dr_05_04"][-1]),
+            "py_vs_c": float(c17["dr_py_c"][-1]),
+        },
+        "max_pos_err_ft": {
+            "py": float(np.nanmax(c17["dr_py_04"])),
+            "c": float(np.nanmax(c17["dr_c_04"])),
+            "sim05": float(np.nanmax(c17["dr_05_04"])),
+        },
+        "max_vel_err_fps": {
+            "py": float(np.nanmax(dv_py)) if dv_py is not None else None,
+            "c": float(np.nanmax(dv_c)) if dv_c is not None else None,
+            "sim05": float(np.nanmax(dv_05)) if dv_05 is not None else None,
+        },
+        "phases": c17["phases"],
+        "col_report": c17_cols,
+        "events_py": c17_t.get("events"),
+        "events_sim04_ref": {
+            "t_bo1": 37.380642,
+            "t_stage": 134.170644,
+            "t_bo2": 195.364140,
+        },
+        "solve_ms_py": c17_t.get("solve_ms"),
+        "solve_rtf_py": c17_t.get("solve_rtf"),
+    }
+
+    orbital_rows = []
+    for entry in orb_res:
+        cid = entry["case"]
+        sims = entry["sims"]
+        sB = next((s for s in sims if s["sim"].endswith("sim_B")), sims[0])
+        sC = next((s for s in sims if s["sim"].endswith("sim_C")), None)
+        t_entry = timings.get(cid, {})
+        med_rho_pct: float | None = None
+        if cid != "Orbit_06A" and math.isfinite(sB["med_rho_rel"]):
+            med_rho_pct = float(100.0 * sB["med_rho_rel"])
+        orbital_rows.append({
+            "case_id": cid,
+            "description": ORBITAL_DESCRIPTIONS.get(cid, ""),
+            "n_sims": len(sims),
+            "skipped": list(entry["skipped"]),
+            "final_eci_err_m": sB["final_eci_err_m"],
+            "max_eci_err_m": sB["max_eci_err_m"],
+            "final_vel_err_mps": sB["final_vel_err_mps"],
+            "max_vel_err_mps": sB["max_vel_err_mps"],
+            "max_ecef_err_m": sB["max_ecef_err_m"],
+            "max_eul_err_deg": sB["max_eul_err_deg"],
+            "max_rate_err_deg_s": sB["max_rate_err_deg_s"],
+            "med_rho_rel_pct": med_rho_pct,
+            "med_temp_err_k": sB["med_temp_err_k"],
+            "sim_c_final_eci_err_m": sC["final_eci_err_m"] if sC is not None else None,
+            "solve_ms": t_entry.get("solve_ms"),
+            "solve_rtf": t_entry.get("solve_rtf"),
+        })
+
+    p_ms = [r["solve_ms"] for r in passive_rows if isinstance(r["solve_ms"], (int, float))]
+    o_ms = [r["solve_ms"] for r in orbital_rows if isinstance(r["solve_ms"], (int, float))]
+    o_rtf = [r["solve_rtf"] for r in orbital_rows if isinstance(r["solve_rtf"], (int, float))]
+    c17_ms = c17_t.get("solve_ms")
+    all_ms = sum(p_ms) + (float(c17_ms) if isinstance(c17_ms, (int, float)) else 0.0) + sum(o_ms)
+    runtime_summary = {
+        "atmos_passive_total_ms": float(sum(p_ms)) if p_ms else None,
+        "atmos_passive_med_ms": float(np.median(p_ms)) if p_ms else None,
+        "atmos_17_py_ms": float(c17_ms) if isinstance(c17_ms, (int, float)) else None,
+        "orbital_total_ms": float(sum(o_ms)) if o_ms else None,
+        "orbital_med_ms": float(np.median(o_ms)) if o_ms else None,
+        "orbital_min_rtf": float(min(o_rtf)) if o_rtf else None,
+        "orbital_max_rtf": float(max(o_rtf)) if o_rtf else None,
+        "all_37_total_ms": float(all_ms) if (p_ms or o_ms) else None,
+    }
+
+    payload = _clean_json({
+        "passive": passive_rows,
+        "case17": case17_obj,
+        "orbital": orbital_rows,
+        "runtime_summary": runtime_summary,
+    })
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+
+
 def _append_markdown_summary(
     path: Path,
     passive_res: list[dict[str, Any]],
@@ -529,15 +759,16 @@ def _append_markdown_summary(
         lines.extend([
             "",
             "### Orbital Check-cases (`t = 28800 s`, vs SIM B)",
-            "| Case | Final ECI [m] | Max ECEF [m] | Max LVLH Euler [deg] | Max Rate [deg/s] | Med ρ Err [%] | Solve [ms] | RTF |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|",
+            "| Case | Final ECI [m] | Max ECI Vel [m/s] | Max ECEF [m] | Max LVLH Euler [deg] | Max Rate [deg/s] | Med ρ Err [%] | Solve [ms] | RTF |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
         ])
         for entry in orb_res:
             sB = next((s for s in entry["sims"] if s["sim"].endswith("sim_B")), entry["sims"][0])
             ms_o, rtf_o = _fmt_timing(timings, entry["case"])
-            rho_s = "—" if math.isnan(sB["med_rho_rel"]) else f"{100.0 * sB['med_rho_rel']:.2f}"
+            rho_s = "—" if (entry["case"] == "Orbit_06A" or math.isnan(sB["med_rho_rel"])) else f"{100.0 * sB['med_rho_rel']:.2f}"
+            vel_s = "—" if math.isnan(sB["max_vel_err_mps"]) else f"{sB['max_vel_err_mps']:.4f}"
             lines.append(
-                f"| `{entry['case']}` | {sB['final_eci_err_m']:.3f} | {sB['max_ecef_err_m']:.3f} | "
+                f"| `{entry['case']}` | {sB['final_eci_err_m']:.3f} | {vel_s} | {sB['max_ecef_err_m']:.3f} | "
                 f"{sB['max_eul_err_deg']:.4f} | {sB['max_rate_err_deg_s']:.5f} | {rho_s} | {ms_o} | {rtf_o} |"
             )
     lines.append("")
@@ -551,6 +782,11 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="Compare Rumoca trajectories against NESC reference CSVs.")
     parser.add_argument("--markdown-summary", default="", help="Append Markdown validation summary to this file.")
+    parser.add_argument(
+        "--json-out",
+        default=str(RESULTS_DIR / "nesc_metrics.json"),
+        help="Write structured NESC validation metrics JSON to this path (empty string disables).",
+    )
     args = parser.parse_args()
 
     passive_res = [compare_passive_case(c) for c in PASSIVE_CASE_IDS]
@@ -560,6 +796,8 @@ def main() -> None:
     make_plots(passive_res, c17)
     if orb_res:
         make_orbital_plot(orb_res)
+    if args.json_out:
+        _write_metrics_json(Path(args.json_out), passive_res, c17, orb_res, timings)
 
     print("=== Passive Stepping-Stone Cases (3D ECI final pos diff [ft] & Py DOP853 runtime) ===")
     for entry in passive_res:

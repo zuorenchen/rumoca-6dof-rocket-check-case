@@ -493,6 +493,27 @@ def _write_gallery_index(
 
     index_path = out_dir / "README.md"
     index_path.write_text("\n".join(lines), encoding="utf-8")
+
+    import json
+
+    manifest = [
+        {
+            "case_id": e["case_id"],
+            "labels": e["labels"],
+            "skipped": e["skipped"],
+            "groups": [
+                {
+                    "slug": slug,
+                    "title": title,
+                    "abs_file": f"{e['case_id']}/{e['case_id']}_{slug}.{fmt}",
+                    "delta_file": f"{e['case_id']}/{e['case_id']}_{slug}_delta.{fmt}",
+                }
+                for slug, title in e["groups"]
+            ],
+        }
+        for e in entries
+    ]
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return index_path
 
 
