@@ -20,9 +20,8 @@ from rocketpy.stochastic import (
     StochasticTrapezoidalFins,
 )
 
+from ._common import FT2M
 from .fetch_examples import ROCKETPY_REF_DIR, fetch_rocketpy_examples
-
-FT2M = 0.3048
 
 
 @dataclass

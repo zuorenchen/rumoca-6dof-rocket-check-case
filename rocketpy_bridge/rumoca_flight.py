@@ -3,25 +3,31 @@
 from __future__ import annotations
 
 import math
-import sys
 import time
 from bisect import bisect_right
 from collections.abc import Callable, Sequence
-from pathlib import Path
 from typing import Any
 
 import numpy as np
+from c_plant_wrapper import CPlant
 from scipy.integrate import solve_ivp
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(REPO_ROOT / "python") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "python"))
-
-from c_plant_wrapper import CPlant
-from ic_builder import OMEGA_E, dcm_to_quat, lla_to_ecef, ned_to_eci_dcm
-
+from ._common import (
+    E2,
+    OMEGA_E,
+    RE_WGS84,
+    WGS84_B,
+    WGS84_EP2,
+    dcm_to_quat,
+    lla_to_ecef,
+    ned_to_eci_dcm,
+)
 from .c_runner import extract_airbrakes_grid
-from .extractor import RocketPyExtractedParams, extract_rocketpy_params
+from .extractor import (
+    EXT_WRENCH_SLOT_NAMES,
+    RocketPyExtractedParams,
+    extract_rocketpy_params,
+)
 
 # Coordinate frame transforms:
 # B_rp (+z_rp nose, +x_rp, +y_rp) -> B_aero (+x_b nose, +y_b, +z_b)
@@ -39,12 +45,7 @@ T_NED_ENU = np.array(
 # position/velocity 1e-3, quaternion 1e-6, angular rates 1e-3.
 ROCKETPY_DEFAULT_ATOL = np.array([1.0e-3] * 6 + [1.0e-6] * 4 + [1.0e-3] * 3, dtype=np.float64)
 
-# WGS-84 ellipsoid constants (matching `sim/rocketpy_c_runner.c`).
-_WGS84_A = 6378137.0
-_WGS84_F = 1.0 / 298.257223563
-_WGS84_E2 = _WGS84_F * (2.0 - _WGS84_F)
-_WGS84_B = _WGS84_A * (1.0 - _WGS84_F)
-_WGS84_EP2 = (_WGS84_A * _WGS84_A - _WGS84_B * _WGS84_B) / (_WGS84_B * _WGS84_B)
+_OMEGA_E_VEC = np.array([0.0, 0.0, OMEGA_E], dtype=np.float64)
 
 ExtraAeroFn = Callable[[float, dict[str, Any]], tuple[np.ndarray, np.ndarray]]
 
@@ -99,11 +100,11 @@ def _eval_v_up_fast(t: float, x: np.ndarray, spherical_earth: bool = False) -> f
     if spherical_earth:
         lat = math.atan2(ze, p)
     else:
-        psi = math.atan2(ze * _WGS84_A, p * _WGS84_B)
+        psi = math.atan2(ze * RE_WGS84, p * WGS84_B)
         sp, cp = math.sin(psi), math.cos(psi)
         lat = math.atan2(
-            ze + _WGS84_EP2 * _WGS84_B * sp * sp * sp,
-            p - _WGS84_E2 * _WGS84_A * cp * cp * cp,
+            ze + WGS84_EP2 * WGS84_B * sp * sp * sp,
+            p - E2 * RE_WGS84 * cp * cp * cp,
         )
     lam = lon + th
     clat, slat = math.cos(lat), math.sin(lat)
@@ -208,6 +209,19 @@ class _FastAirBrakeTable:
         c11 = float(self.cd_2d[i0 + 1, j0 + 1])
         return (1.0 - td) * ((1.0 - tm) * c00 + tm * c01) + td * ((1.0 - tm) * c10 + tm * c11)
 
+    def axial_force(
+        self,
+        deploy: float,
+        mach: float,
+        rho: float,
+        tas: float,
+        vx_rel: float,
+        f_drag_nat: float,
+    ) -> float:
+        """Return additive `F_aero_ext_bx` [N] for this airbrake at `(deploy, mach)`."""
+        f_ab_x = -0.5 * rho * tas * vx_rel * self.ref_area * self.eval_cd(deploy, mach)
+        return (f_ab_x - f_drag_nat) if self.override_rocket_drag else f_ab_x
+
 
 class RumocaAscentFlight:
     """Replace RocketPy's free-flight ascent solver with Rumoca's 6-DoF ECI/WGS-84/J2 plant."""
@@ -259,14 +273,7 @@ class RumocaAscentFlight:
 
         # Cache slot indices for fast inner-loop access
         self._p_motor_on = self.plant.p_slot("motor_on")
-        self._p_ext_slots = (
-            self.plant.p_slot("F_aero_ext_bx"),
-            self.plant.p_slot("F_aero_ext_by"),
-            self.plant.p_slot("F_aero_ext_bz"),
-            self.plant.p_slot("M_aero_ext_bx"),
-            self.plant.p_slot("M_aero_ext_by"),
-            self.plant.p_slot("M_aero_ext_bz"),
-        )
+        self._p_ext_slots = tuple(self.plant.p_slot(name) for name in EXT_WRENCH_SLOT_NAMES)
         self._y_alt = self.plant.y_slot("alt_m")
         self._y_lat = self.plant.y_slot("lat_deg")
         self._y_lon = self.plant.y_slot("lon_deg")
@@ -330,13 +337,8 @@ class RumocaAscentFlight:
         F_ext = np.zeros(3, dtype=np.float64)
         M_ext = np.zeros(3, dtype=np.float64)
 
-        active_ab: list[tuple[_FastAirBrakeTable, float]] = []
-        if self._fast_airbrakes:
-            for ab in self._fast_airbrakes:
-                dep = ab.eval_deploy(t)
-                if dep > 0.0:
-                    active_ab.append((ab, dep))
-
+        active_ab = [(ab, ab.eval_deploy(t)) for ab in self._fast_airbrakes]
+        active_ab = [(ab, dep) for ab, dep in active_ab if dep > 0.0]
         if not active_ab and self.extra_aero_fn is None:
             return F_ext, M_ext
 
@@ -355,12 +357,7 @@ class RumocaAscentFlight:
             v_rel_b = np.array([y0[i] for i in self._y_v_rel_b], dtype=np.float64)
 
         for ab, dep in active_ab:
-            cd_ab = ab.eval_cd(dep, mach)
-            F_ab_x = -0.5 * rho * tas * v_rel_bx * ab.ref_area * cd_ab
-            if ab.override_rocket_drag:
-                F_ext[0] += F_ab_x - F_drag_nat_x
-            else:
-                F_ext[0] += F_ab_x
+            F_ext[0] += ab.axial_force(dep, mach, rho, tas, v_rel_bx, F_drag_nat_x)
 
         if self.extra_aero_fn is not None:
             obs = {
@@ -380,8 +377,97 @@ class RumocaAscentFlight:
 
         return F_ext, M_ext
 
-    def _rail_state_from_sv(self, t: float, s: float, v_s: float, r_pad: np.ndarray, C_in0: np.ndarray, C_nb0: np.ndarray) -> np.ndarray:
-        omega_e_vec = np.array([0.0, 0.0, OMEGA_E], dtype=np.float64)
+    def _make_free_flight_rhs(
+        self,
+        motor_flag: float,
+        allow_ab: bool,
+        p_work: np.ndarray,
+        p_ptr: Any,
+    ) -> Callable[[float, np.ndarray], np.ndarray]:
+        """Build a specialized low-overhead RHS callback for `solve_ivp`."""
+        s_motor = self._p_motor_on
+        s_fx = self._p_ext_slots[0]
+        ext_slots = self._p_ext_slots
+        y_rho = self._y_rho
+        y_tas = self._y_tas
+        y_mach = self._y_mach
+        y_vrel_x = self._y_v_rel_b[0]
+        y_fdrag = self._y_F_drag_nat
+        rhs_ptr = self.plant.rhs_ptr
+        refresh_ptr = self.plant.refresh_ptr
+        fast_abs = self._fast_airbrakes
+
+        if self.extra_aero_fn is not None:
+            def rhs_custom(ts: float, xs: np.ndarray) -> np.ndarray:
+                p_work[s_motor] = motor_flag
+                F_ext, M_ext = self._compute_ext_wrench(ts, xs, p_work, p_ptr)
+                for idx, slot in enumerate(ext_slots[:3]):
+                    p_work[slot] = F_ext[idx]
+                for idx, slot in enumerate(ext_slots[3:]):
+                    p_work[slot] = M_ext[idx]
+                return rhs_ptr(ts, xs, p_ptr)
+            return rhs_custom
+
+        if allow_ab and fast_abs:
+            if len(fast_abs) == 1:
+                ab0 = fast_abs[0]
+                ab0_t_on, ab0_t_off = ab0.t_on, ab0.t_off
+                ab0_dep, ab0_force = ab0.eval_deploy, ab0.axial_force
+
+                def rhs_ab1(ts: float, xs: np.ndarray) -> np.ndarray:
+                    p_work[s_motor] = motor_flag
+                    if ab0_t_on <= ts < ab0_t_off:
+                        dep = ab0_dep(ts)
+                        if dep > 0.0:
+                            p_work[s_fx] = 0.0
+                            y0 = refresh_ptr(ts, xs, p_ptr)
+                            p_work[s_fx] = ab0_force(
+                                dep,
+                                float(y0[y_mach]),
+                                float(y0[y_rho]),
+                                float(y0[y_tas]),
+                                float(y0[y_vrel_x]),
+                                float(y0[y_fdrag]),
+                            )
+                        else:
+                            p_work[s_fx] = 0.0
+                    else:
+                        p_work[s_fx] = 0.0
+                    return rhs_ptr(ts, xs, p_ptr)
+                return rhs_ab1
+
+            def rhs_ab_multi(ts: float, xs: np.ndarray) -> np.ndarray:
+                p_work[s_motor] = motor_flag
+                active = [(ab, ab.eval_deploy(ts)) for ab in fast_abs]
+                active = [(ab, dep) for ab, dep in active if dep > 0.0]
+                if active:
+                    p_work[s_fx] = 0.0
+                    y0 = refresh_ptr(ts, xs, p_ptr)
+                    rho = float(y0[y_rho])
+                    tas = float(y0[y_tas])
+                    mach = float(y0[y_mach])
+                    vx_rel = float(y0[y_vrel_x])
+                    f_drag_nat = float(y0[y_fdrag])
+                    p_work[s_fx] = sum(ab.axial_force(dep, mach, rho, tas, vx_rel, f_drag_nat) for ab, dep in active)
+                else:
+                    p_work[s_fx] = 0.0
+                return rhs_ptr(ts, xs, p_ptr)
+            return rhs_ab_multi
+
+        def rhs_clean(ts: float, xs: np.ndarray) -> np.ndarray:
+            p_work[s_motor] = motor_flag
+            return rhs_ptr(ts, xs, p_ptr)
+        return rhs_clean
+
+    def _rail_state_from_sv(
+        self,
+        t: float,
+        s: float,
+        v_s: float,
+        r_pad: np.ndarray,
+        C_in0: np.ndarray,
+        C_nb0: np.ndarray,
+    ) -> np.ndarray:
         u_nose_ned = C_nb0[:, 0]
         r_eci = r_pad + C_in0 @ (u_nose_ned * s)
         # Rotate pad attitude slightly with Earth over t so body remains aligned with local rail
@@ -391,10 +477,10 @@ class RumocaAscentFlight:
         r_eci = Rz @ r_eci
         C_in = Rz @ C_in0
         v_rel_eci = C_in @ (u_nose_ned * v_s)
-        v_eci = v_rel_eci + np.cross(omega_e_vec, r_eci)
+        v_eci = v_rel_eci + np.cross(_OMEGA_E_VEC, r_eci)
         C_ib = C_in @ C_nb0
         q_ib = dcm_to_quat(C_ib)
-        omega_b = C_ib.T @ omega_e_vec
+        omega_b = C_ib.T @ _OMEGA_E_VEC
         return np.concatenate([r_eci, v_eci, q_ib, omega_b])
 
     def _run_rail_phase(
@@ -483,6 +569,95 @@ class RumocaAscentFlight:
         self.out_of_rail_velocity = float(v_cur)
         return t_list, x_list, motor_list, a_rail_list, x_exit
 
+    def _populate_telemetry(
+        self,
+        all_t: list[float],
+        all_x: list[np.ndarray],
+        all_m: list[float],
+        a_rail_list: list[float],
+        n_rail_strict: int,
+        u_nose_up: float,
+        reached_apogee: bool,
+    ) -> None:
+        """Evaluate full telemetry channels across the saved trajectory mesh (outside timed solve)."""
+        t_tel0 = time.perf_counter()
+        n = len(all_t)
+        self.t = np.asarray(all_t, dtype=np.float64)
+        self.x = np.vstack(all_x)
+        self.motor_on = np.asarray(all_m, dtype=np.float64)
+        self.alt_msl = np.zeros(n, dtype=np.float64)
+        self.alt_agl = np.zeros(n, dtype=np.float64)
+        self.lat_deg = np.zeros(n, dtype=np.float64)
+        self.lon_deg = np.zeros(n, dtype=np.float64)
+        self.v_ned = np.zeros((n, 3), dtype=np.float64)
+        self.vz = np.zeros(n, dtype=np.float64)
+        self.az = np.zeros(n, dtype=np.float64)
+        self.mach = np.zeros(n, dtype=np.float64)
+        self.alpha_deg = np.zeros(n, dtype=np.float64)
+        self.F_thrust_x = np.zeros(n, dtype=np.float64)
+        self.F_aero_b = np.zeros((n, 3), dtype=np.float64)
+        self.M_aero_cm_b = np.zeros((n, 3), dtype=np.float64)
+        self.mass_kg = np.zeros(n, dtype=np.float64)
+        self.x_cm_wrt_cdm = np.zeros(n, dtype=np.float64)
+        self.reached_apogee = reached_apogee
+
+        p_tel = np.ascontiguousarray(self._p_base, dtype=np.float64)
+        p_tel_ptr = self.plant.dptr(p_tel)
+        for i in range(n):
+            ti = float(self.t[i])
+            xi = self.x[i]
+            p_tel[self._p_motor_on] = float(self.motor_on[i])
+            if self._has_ext_aero and i >= n_rail_strict:
+                F_ext, M_ext = self._compute_ext_wrench(ti, xi, p_tel, p_tel_ptr)
+                for idx, slot in enumerate(self._p_ext_slots[:3]):
+                    p_tel[slot] = F_ext[idx]
+                for idx, slot in enumerate(self._p_ext_slots[3:]):
+                    p_tel[slot] = M_ext[idx]
+            else:
+                for slot in self._p_ext_slots:
+                    p_tel[slot] = 0.0
+
+            dx = self.plant.rhs_ptr(ti, xi, p_tel_ptr)
+            yi = self.plant.refresh_ptr(ti, xi, p_tel_ptr)
+
+            self.alt_msl[i] = float(yi[self._y_alt])
+            self.alt_agl[i] = self.alt_msl[i] - self.extracted.elevation_m
+            self.lat_deg[i] = float(yi[self._y_lat])
+            self.lon_deg[i] = float(yi[self._y_lon])
+            self.v_ned[i] = [yi[j] for j in self._y_v_ned]
+            self.vz[i] = -self.v_ned[i, 2]
+            self.mach[i] = float(yi[self._y_mach])
+            self.alpha_deg[i] = float(yi[self._y_alpha])
+            self.F_thrust_x[i] = float(yi[self._y_F_thrust])
+            self.F_aero_b[i] = [yi[j] for j in self._y_F_aero]
+            self.M_aero_cm_b[i] = [yi[j] for j in self._y_M_aero]
+            self.mass_kg[i] = float(yi[self._y_mass])
+            self.x_cm_wrt_cdm[i] = float(yi[self._y_xcm])
+
+            if i < n_rail_strict:
+                self.az[i] = u_nose_up * a_rail_list[i]
+            else:
+                r_eci = xi[0:3]
+                v_eci = xi[3:6]
+                v_rel_eci = v_eci - np.cross(_OMEGA_E_VEC, r_eci)
+                a_rel_eci = (
+                    dx[3:6]
+                    - 2.0 * np.cross(_OMEGA_E_VEC, v_rel_eci)
+                    - np.cross(_OMEGA_E_VEC, np.cross(_OMEGA_E_VEC, r_eci))
+                )
+                C_in = ned_to_eci_dcm(math.radians(self.lat_deg[i]), math.radians(self.lon_deg[i]) + OMEGA_E * ti)
+                a_ned = C_in.T @ a_rel_eci
+                self.az[i] = -float(a_ned[2])
+
+        idx_apo = int(np.argmax(self.alt_agl))
+        self.apogee = float(self.alt_msl[idx_apo])
+        self.apogee_agl = float(self.alt_agl[idx_apo])
+        self.apogee_time = float(self.t[idx_apo])
+        self.max_speed = float(np.max(np.linalg.norm(self.v_ned, axis=1)))
+        self.max_vz = float(np.max(self.vz))
+        self.max_az = float(np.max(self.az))
+        self.telemetry_time_s = time.perf_counter() - t_tel0
+
     def _run(
         self,
         max_time: float,
@@ -514,99 +689,11 @@ class RumocaAscentFlight:
         for slot in self._p_ext_slots:
             p_work[slot] = 0.0
         p_ptr = self.plant.dptr(p_work)
-
-        s_motor = self._p_motor_on
-        s_fx = self._p_ext_slots[0]
-        ext_slots = self._p_ext_slots
-        y_rho = self._y_rho
-        y_tas = self._y_tas
-        y_mach = self._y_mach
-        y_vrel_x = self._y_v_rel_b[0]
-        y_fdrag = self._y_F_drag_nat
-        rhs_ptr = self.plant.rhs_ptr
-        refresh_ptr = self.plant.refresh_ptr
-        fast_abs = self._fast_airbrakes
         spherical = self.use_spherical_earth
-
-        def make_rhs(motor_flag: float, allow_ab: bool) -> Callable[[float, np.ndarray], np.ndarray]:
-            if self.extra_aero_fn is not None:
-                def rhs_custom(ts: float, xs: np.ndarray) -> np.ndarray:
-                    p_work[s_motor] = motor_flag
-                    F_ext, M_ext = self._compute_ext_wrench(ts, xs, p_work, p_ptr)
-                    p_work[ext_slots[0]] = F_ext[0]
-                    p_work[ext_slots[1]] = F_ext[1]
-                    p_work[ext_slots[2]] = F_ext[2]
-                    p_work[ext_slots[3]] = M_ext[0]
-                    p_work[ext_slots[4]] = M_ext[1]
-                    p_work[ext_slots[5]] = M_ext[2]
-                    return rhs_ptr(ts, xs, p_ptr)
-                return rhs_custom
-
-            if allow_ab and fast_abs:
-                if len(fast_abs) == 1:
-                    ab0 = fast_abs[0]
-                    ab0_area = ab0.ref_area
-                    ab0_ovr = ab0.override_rocket_drag
-                    ab0_t_on = ab0.t_on
-                    ab0_t_off = ab0.t_off
-                    ab0_dep = ab0.eval_deploy
-                    ab0_cd = ab0.eval_cd
-
-                    def rhs_ab1(ts: float, xs: np.ndarray) -> np.ndarray:
-                        p_work[s_motor] = motor_flag
-                        if ab0_t_on <= ts < ab0_t_off:
-                            dep = ab0_dep(ts)
-                            if dep > 0.0:
-                                p_work[s_fx] = 0.0
-                                y0 = refresh_ptr(ts, xs, p_ptr)
-                                rho = float(y0[y_rho])
-                                tas = float(y0[y_tas])
-                                mach = float(y0[y_mach])
-                                vx_rel = float(y0[y_vrel_x])
-                                f_drag_nat = float(y0[y_fdrag])
-                                cd_ab = ab0_cd(dep, mach)
-                                f_ab_x = -0.5 * rho * tas * vx_rel * ab0_area * cd_ab
-                                p_work[s_fx] = (f_ab_x - f_drag_nat) if ab0_ovr else f_ab_x
-                            else:
-                                p_work[s_fx] = 0.0
-                        else:
-                            p_work[s_fx] = 0.0
-                        return rhs_ptr(ts, xs, p_ptr)
-                    return rhs_ab1
-
-                def rhs_ab_multi(ts: float, xs: np.ndarray) -> np.ndarray:
-                    p_work[s_motor] = motor_flag
-                    active = [(ab, ab.eval_deploy(ts)) for ab in fast_abs]
-                    active = [(ab, dep) for ab, dep in active if dep > 0.0]
-                    if active:
-                        p_work[s_fx] = 0.0
-                        y0 = refresh_ptr(ts, xs, p_ptr)
-                        rho = float(y0[y_rho])
-                        tas = float(y0[y_tas])
-                        mach = float(y0[y_mach])
-                        vx_rel = float(y0[y_vrel_x])
-                        f_drag_nat = float(y0[y_fdrag])
-                        fx_sum = 0.0
-                        for ab, dep in active:
-                            cd_ab = ab.eval_cd(dep, mach)
-                            f_ab_x = -0.5 * rho * tas * vx_rel * ab.ref_area * cd_ab
-                            fx_sum += (f_ab_x - f_drag_nat) if ab.override_rocket_drag else f_ab_x
-                        p_work[s_fx] = fx_sum
-                    else:
-                        p_work[s_fx] = 0.0
-                    return rhs_ptr(ts, xs, p_ptr)
-                return rhs_ab_multi
-
-            def rhs_clean(ts: float, xs: np.ndarray) -> np.ndarray:
-                p_work[s_motor] = motor_flag
-                return rhs_ptr(ts, xs, p_ptr)
-            return rhs_clean
 
         def make_apogee_event(t_min_event: float):
             def apogee_event(t_ev: float, x_ev: np.ndarray) -> float:
-                if t_ev <= t_min_event:
-                    return 1.0
-                return _eval_v_up_fast(t_ev, x_ev, spherical)
+                return 1.0 if t_ev <= t_min_event else _eval_v_up_fast(t_ev, x_ev, spherical)
 
             apogee_event.terminal = True  # type: ignore[attr-defined]
             apogee_event.direction = -1.0  # type: ignore[attr-defined]
@@ -618,20 +705,18 @@ class RumocaAscentFlight:
         reached_apogee = False
         nfev_total = 0
 
-        # Check if any AirBrakes window overlaps powered flight
-        ab_during_burn = any(ab.t_on < burn_end_s for ab in fast_abs)
-        rhs_powered = make_rhs(1.0, ab_during_burn)
-        rhs_coast = make_rhs(0.0, True)
+        ab_during_burn = any(ab.t_on < burn_end_s for ab in self._fast_airbrakes)
+        rhs_powered = self._make_free_flight_rhs(1.0, ab_during_burn, p_work, p_ptr)
+        rhs_coast = self._make_free_flight_rhs(0.0, True, p_work, p_ptr)
 
         # Time strictly the free-flight 6-DoF ascent ODE integration (excluding rail & telemetry replay)
         t_solve0 = time.perf_counter()
 
         # Segment 1: Powered 6-DoF ascent [t_rail, burn_end_s]
         if t_cur < burn_end_s and t_cur < max_time:
-            t_seg_end = min(burn_end_s, max_time)
             sol1 = solve_ivp(
                 rhs_powered,
-                (t_cur, t_seg_end),
+                (t_cur, min(burn_end_s, max_time)),
                 x0_6dof,
                 method=ode_solver,
                 rtol=rtol,
@@ -653,7 +738,7 @@ class RumocaAscentFlight:
                 reached_apogee = True
 
         # Segment 2+: Unpowered 6-DoF coast [burn_end_s, apogee], split at optional coast_knots
-        p_work[s_fx] = 0.0
+        p_work[self._p_ext_slots[0]] = 0.0
         t_coast_start = t_cur
         coast_stops = [tk for tk in self.coast_knots if t_cur + 1.0e-9 < tk < max_time] + [max_time]
         for t_stop in coast_stops:
@@ -684,89 +769,7 @@ class RumocaAscentFlight:
 
         self.solve_time_s = time.perf_counter() - t_solve0
         self.nfev = nfev_total
-
-        # Populate full telemetry arrays via compiled CPlant (outside timed ODE solve)
-        t_tel0 = time.perf_counter()
-        n = len(all_t)
-        self.t = np.asarray(all_t, dtype=np.float64)
-        self.x = np.vstack(all_x)
-        self.motor_on = np.asarray(all_m, dtype=np.float64)
-        self.alt_msl = np.zeros(n, dtype=np.float64)
-        self.alt_agl = np.zeros(n, dtype=np.float64)
-        self.lat_deg = np.zeros(n, dtype=np.float64)
-        self.lon_deg = np.zeros(n, dtype=np.float64)
-        self.v_ned = np.zeros((n, 3), dtype=np.float64)
-        self.vz = np.zeros(n, dtype=np.float64)
-        self.az = np.zeros(n, dtype=np.float64)
-        self.mach = np.zeros(n, dtype=np.float64)
-        self.alpha_deg = np.zeros(n, dtype=np.float64)
-        self.F_thrust_x = np.zeros(n, dtype=np.float64)
-        self.F_aero_b = np.zeros((n, 3), dtype=np.float64)
-        self.M_aero_cm_b = np.zeros((n, 3), dtype=np.float64)
-        self.mass_kg = np.zeros(n, dtype=np.float64)
-        self.x_cm_wrt_cdm = np.zeros(n, dtype=np.float64)
-        self.reached_apogee = reached_apogee
-
-        omega_e_vec = np.array([0.0, 0.0, OMEGA_E], dtype=np.float64)
-        p_tel = np.ascontiguousarray(self._p_base, dtype=np.float64)
-        p_tel_ptr = self.plant.dptr(p_tel)
-        for i in range(n):
-            ti = float(self.t[i])
-            xi = self.x[i]
-            mi = float(self.motor_on[i])
-            p_tel[self._p_motor_on] = mi
-            if self._has_ext_aero and i >= n_rail_strict:
-                F_ext, M_ext = self._compute_ext_wrench(ti, xi, p_tel, p_tel_ptr)
-                p_tel[self._p_ext_slots[0]] = F_ext[0]
-                p_tel[self._p_ext_slots[1]] = F_ext[1]
-                p_tel[self._p_ext_slots[2]] = F_ext[2]
-                p_tel[self._p_ext_slots[3]] = M_ext[0]
-                p_tel[self._p_ext_slots[4]] = M_ext[1]
-                p_tel[self._p_ext_slots[5]] = M_ext[2]
-            else:
-                for slot in self._p_ext_slots:
-                    p_tel[slot] = 0.0
-
-            dx = self.plant.rhs_ptr(ti, xi, p_tel_ptr)
-            yi = self.plant.refresh_ptr(ti, xi, p_tel_ptr)
-
-            self.alt_msl[i] = float(yi[self._y_alt])
-            self.alt_agl[i] = self.alt_msl[i] - self.extracted.elevation_m
-            self.lat_deg[i] = float(yi[self._y_lat])
-            self.lon_deg[i] = float(yi[self._y_lon])
-            self.v_ned[i] = [yi[j] for j in self._y_v_ned]
-            self.vz[i] = -self.v_ned[i, 2]
-            self.mach[i] = float(yi[self._y_mach])
-            self.alpha_deg[i] = float(yi[self._y_alpha])
-            self.F_thrust_x[i] = float(yi[self._y_F_thrust])
-            self.F_aero_b[i] = [yi[j] for j in self._y_F_aero]
-            self.M_aero_cm_b[i] = [yi[j] for j in self._y_M_aero]
-            self.mass_kg[i] = float(yi[self._y_mass])
-            self.x_cm_wrt_cdm[i] = float(yi[self._y_xcm])
-
-            if i < n_rail_strict:
-                self.az[i] = u_nose_up * a_rail_list[i]
-            else:
-                r_eci = xi[0:3]
-                v_eci = xi[3:6]
-                v_rel_eci = v_eci - np.cross(omega_e_vec, r_eci)
-                a_rel_eci = (
-                    dx[3:6]
-                    - 2.0 * np.cross(omega_e_vec, v_rel_eci)
-                    - np.cross(omega_e_vec, np.cross(omega_e_vec, r_eci))
-                )
-                C_in = ned_to_eci_dcm(math.radians(self.lat_deg[i]), math.radians(self.lon_deg[i]) + OMEGA_E * ti)
-                a_ned = C_in.T @ a_rel_eci
-                self.az[i] = -float(a_ned[2])
-
-        idx_apo = int(np.argmax(self.alt_agl))
-        self.apogee = float(self.alt_msl[idx_apo])
-        self.apogee_agl = float(self.alt_agl[idx_apo])
-        self.apogee_time = float(self.t[idx_apo])
-        self.max_speed = float(np.max(np.linalg.norm(self.v_ned, axis=1)))
-        self.max_vz = float(np.max(self.vz))
-        self.max_az = float(np.max(self.az))
-        self.telemetry_time_s = time.perf_counter() - t_tel0
+        self._populate_telemetry(all_t, all_x, all_m, a_rail_list, n_rail_strict, u_nose_up, reached_apogee)
 
     def altitude_agl(self, t: float | np.ndarray) -> np.ndarray | float:
         return np.interp(t, self.t, self.alt_agl)

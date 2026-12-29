@@ -4,11 +4,7 @@
 from __future__ import annotations
 
 import argparse
-import importlib.metadata
-import json
 import math
-import os
-import platform
 import sys
 import time
 from dataclasses import asdict, dataclass
@@ -22,14 +18,21 @@ import numpy as np
 from rocketpy import Flight
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-if str(REPO_ROOT / "python") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "python"))
+for _p in (REPO_ROOT, REPO_ROOT / "python"):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 from c_plant_wrapper import CPlant
-from ic_builder import lla_to_ecef, ned_to_eci_dcm
 
+from rocketpy_bridge._common import (
+    PLOTS_DIR,
+    RESULTS_DIR,
+    haversine_m,
+    lla_to_local_en_m,
+    median_timed_runs,
+    runtime_env_metadata,
+    write_json_report,
+)
 from rocketpy_bridge.c_runner import RocketPyCRunner, run_ascent_c99
 from rocketpy_bridge.examples import (
     MeasuredAscent,
@@ -39,10 +42,9 @@ from rocketpy_bridge.examples import (
 from rocketpy_bridge.extractor import extract_rocketpy_params
 from rocketpy_bridge.rumoca_flight import RumocaAscentFlight
 
-REPORT_PATH = REPO_ROOT / "results" / "rocketpy_validation_report.md"
-METRICS_JSON_PATH = REPO_ROOT / "results" / "rocketpy_metrics.json"
-PLOT_PATH = REPO_ROOT / "results" / "plots" / "rocketpy_ascent_validation.png"
-CAMOES_PLOT_PATH = REPO_ROOT / "results" / "plots" / "rocketpy_camoes_gnss.png"
+METRICS_JSON_PATH = RESULTS_DIR / "rocketpy_metrics.json"
+PLOT_PATH = PLOTS_DIR / "rocketpy_ascent_validation.png"
+CAMOES_PLOT_PATH = PLOTS_DIR / "rocketpy_camoes_gnss.png"
 
 
 @dataclass
@@ -92,16 +94,6 @@ class AscentMetrics:
     py_nfev: int | None = None
 
 
-def _haversine_m(lat1_deg: np.ndarray | float, lon1_deg: np.ndarray | float, lat2_deg: np.ndarray | float, lon2_deg: np.ndarray | float) -> np.ndarray:
-    r_earth = 6371007.1809
-    p1 = np.radians(lat1_deg)
-    p2 = np.radians(lat2_deg)
-    dp = p2 - p1
-    dl = np.radians(np.asarray(lon2_deg) - np.asarray(lon1_deg))
-    a = np.sin(0.5 * dp) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(0.5 * dl) ** 2
-    return 2.0 * r_earth * np.arcsin(np.minimum(1.0, np.sqrt(a)))
-
-
 def compare_with_telemetry(key: str, name: str, flight: RumocaAscentFlight, measured: MeasuredAscent) -> AscentMetrics:
     """Compare a `RumocaAscentFlight` strictly against measured ascent telemetry."""
     apogee_meas_m = float(np.max(measured.alt_agl))
@@ -141,12 +133,14 @@ def compare_with_telemetry(key: str, name: str, flight: RumocaAscentFlight, meas
             gt = measured.gnss_t[g_mask]
             lat_sim = np.asarray(flight.latitude_at(gt), dtype=np.float64)
             lon_sim = np.asarray(flight.longitude_at(gt), dtype=np.float64)
-            d_horiz = _haversine_m(lat_sim, lon_sim, measured.gnss_lat[g_mask], measured.gnss_lon[g_mask])
+            d_horiz = haversine_m(lat_sim, lon_sim, measured.gnss_lat[g_mask], measured.gnss_lon[g_mask])
             gnss_horiz_rmse_m = float(np.sqrt(np.mean(d_horiz * d_horiz)))
             gnss_apo_err_m = float(d_horiz[-1])
 
     apo_abs_err = flight.apogee_agl - apogee_meas_m
     apo_rel_err = 100.0 * apo_abs_err / apogee_meas_m if apogee_meas_m > 0.0 else math.nan
+    post_rail = flight.t >= flight.out_of_rail_time
+    max_alpha = float(np.max(flight.alpha_deg[post_rail])) if np.any(post_rail) else 0.0
 
     return AscentMetrics(
         key=key,
@@ -171,73 +165,14 @@ def compare_with_telemetry(key: str, name: str, flight: RumocaAscentFlight, meas
         out_of_rail_time_s=flight.out_of_rail_time,
         out_of_rail_vel_m_s=flight.out_of_rail_velocity,
         max_mach=float(np.max(flight.mach)),
-        max_alpha_deg=float(np.max(flight.alpha_deg[flight.t >= flight.out_of_rail_time])) if np.any(flight.t >= flight.out_of_rail_time) else 0.0,
+        max_alpha_deg=max_alpha,
         solve_time_ms=flight.solve_time_s * 1000.0,
         rtf=flight.rtf,
         n_surfaces=len(flight.extracted.surface_names),
         has_air_brakes=len(flight.extracted.air_brakes) > 0,
+        py_solver=flight.ode_solver,
+        py_nfev=flight.nfev,
     )
-
-
-def _fmt_opt(val: float | None, fmt: str = "{:.2f}") -> str:
-    return "—" if val is None else fmt.format(val)
-
-
-def write_report(metrics: list[AscentMetrics], report_path: Path = REPORT_PATH) -> None:
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [
-        "# RocketPy Real-Flight Ascent Validation Report",
-        "",
-        "Parameters are extracted directly from unmodified official `rocketpy.Rocket` and `rocketpy.Environment` objects (including ERA5 reanalysis wind profiles and recorded `actuation.csv` airbrake deployment on Camões via additive `F_aero_ext_bx`) and propagated on Rumoca's **13-state J2000 ECI / WGS-84 ellipsoid / J2 gravitation / rotating-Earth / true-CM** `RocketPyPlant6DOF` Modelica plant.",
-        "",
-        "- **Scope:** Ascent only (`t = 0` → exact apogee root `v_up = 0`). Parachutes and rail-button/tip-off constraint forces are omitted (1-D kinematic rail slide to `effective_1rl`).",
-        "- **No RocketPy model matching or tuning:** Errors are reported strictly against **measured onboard flight telemetry**.",
-        "",
-        "## Ascent Summary vs Measured Flight Data",
-        "",
-        "| Flight | Rumoca Apogee [m] | Measured Apogee [m] | Err [m] | Rel Err [%] | t_apo Sim [s] | t_apo Meas [s] | Err [s] | z_AGL RMSE [m] | Solve [ms] | RTF |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
-    ]
-    for m in metrics:
-        lines.append(
-            f"| {m.name} | {m.apogee_sim_m:.1f} | {m.apogee_meas_m:.1f} | "
-            f"{m.apogee_abs_err_m:+.1f} | {m.apogee_rel_err_pct:+.2f}% | "
-            f"{m.t_apo_sim_s:.2f} | {m.t_apo_meas_s:.2f} | {m.t_apo_err_s:+.2f} | "
-            f"{m.alt_rmse_m:.1f} | {m.solve_time_ms:.1f} | {m.rtf:.1f}× |"
-        )
-
-    lines.extend([
-        "",
-        "## Velocity, Acceleration, GNSS & Flight Diagnostics",
-        "",
-        "| Flight | v_z Peak Sim / Meas [m/s] | v_z RMSE [m/s] | a_z Peak Sim / Meas [m/s²] | a_z RMSE All / Coast [m/s²] | GNSS Horiz RMSE / Apo Err [m] | Rail Exit [s / m/s] | Peak Mach | AirBrakes |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|:---:|",
-    ])
-    for m in metrics:
-        vz_str = f"{m.vz_max_sim:.1f} / {_fmt_opt(m.vz_max_meas, '{:.1f}')}"
-        az_str = f"{m.az_max_sim:.1f} / {_fmt_opt(m.az_max_meas, '{:.1f}')}"
-        az_rmse_str = "—" if m.az_rmse is None else f"{m.az_rmse:.1f} / {_fmt_opt(m.az_coast_rmse, '{:.1f}')}"
-        gnss_str = "—" if m.gnss_horiz_rmse_m is None else f"{m.gnss_horiz_rmse_m:.1f} / {_fmt_opt(m.gnss_apo_err_m, '{:.1f}')}"
-        ab_str = "Yes (`F_aero_ext_bx`)" if m.has_air_brakes else "No"
-        lines.append(
-            f"| {m.name} | {vz_str} | {_fmt_opt(m.vz_rmse, '{:.1f}')} | "
-            f"{az_str} | {az_rmse_str} | {gnss_str} | "
-            f"{m.out_of_rail_time_s:.2f} / {m.out_of_rail_vel_m_s:.1f} | {m.max_mach:.2f} | {ab_str} |"
-        )
-
-    lines.extend([
-        "",
-        "## Data & Telemetry Notes",
-        "",
-        "- **Camões `filtered_acceleration`:** The COTS altimeter channel applies heavy low-pass filtering across motor burn (`0–3.72 s`), attenuating the raw `135 m/s²` thrust peak to `93.4 m/s²`; once the filter settles during unpowered coast (`t ≥ 5.22 s`, where `actuation.csv` AirBrakes act via `F_aero_ext_bx`), coast `a_z` RMSE drops to **< 1.5 m/s²**.",
-        "- **PoliTo Cavour telemetry channels:** Following RocketPy's official `cavour_flight_sim.ipynb` benchmark, Cavour compares calibrated barometric `z_AGL(t)` and `v_z(t)` from `altimeter_cavour.csv` (its uncalibrated 4-decimal lat/lon column starts ~207 m offset from the notebook's `Environment` pad coordinates), while Camões validates full 3D GNSS track against its 12-satellite `gnss_flight.csv`.",
-        "",
-        "## Comparison Plot",
-        "",
-        "![RocketPy Real-Flight Ascent Validation](plots/rocketpy_ascent_validation.png)",
-        "",
-    ])
-    report_path.write_text("\n".join(lines))
 
 
 def make_comparison_plot(
@@ -279,7 +214,6 @@ def make_comparison_plot(
             bbox={"boxstyle": "round,pad=0.35", "facecolor": "white", "alpha": 0.88, "edgecolor": "#cccccc"},
         )
 
-        # Secondary axis for measured vz or az when available
         handles, labels = ax.get_legend_handles_labels()
         if case.measured.vz is not None:
             ax2 = ax.twinx()
@@ -317,31 +251,29 @@ def make_camoes_gnss_plot(
     fig, axes = plt.subplots(1, 2, figsize=(12.5, 5.2), constrained_layout=True)
     fig.suptitle(f"{case.name} — GNSS Ground Track & AirBrakes External Aero Injection", fontsize=13, fontweight="bold")
 
-    # Left panel: local EN ground track relative to launch pad (exact WGS-84 projection)
     ax = axes[0]
-    lat0 = math.radians(flight.extracted.lat_deg)
-    lon0 = math.radians(flight.extracted.lon_deg)
-    alt0 = flight.extracted.elevation_m
-    r_pad = lla_to_ecef(lat0, lon0, alt0, spherical_earth=flight.use_spherical_earth)
-    C_in0 = ned_to_eci_dcm(lat0, lon0)
-
-    def to_en(lats_deg: np.ndarray, lons_deg: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        east = np.zeros(len(lats_deg), dtype=np.float64)
-        north = np.zeros(len(lats_deg), dtype=np.float64)
-        for i, (la, lo) in enumerate(zip(lats_deg, lons_deg, strict=False)):
-            r_pt = lla_to_ecef(math.radians(float(la)), math.radians(float(lo)), alt0, spherical_earth=flight.use_spherical_earth)
-            ned = C_in0.T @ (r_pt - r_pad)
-            north[i] = float(ned[0])
-            east[i] = float(ned[1])
-        return east, north
-
-    e_sim, n_sim = to_en(flight.lat_deg, flight.lon_deg)
+    ext = flight.extracted
+    e_sim, n_sim = lla_to_local_en_m(
+        flight.lat_deg,
+        flight.lon_deg,
+        ext.lat_deg,
+        ext.lon_deg,
+        ext.elevation_m,
+        spherical_earth=flight.use_spherical_earth,
+    )
     ax.plot(e_sim, n_sim, color="#1f77b4", lw=2.0, label="Rumoca 6-DoF")
     ax.scatter([0.0], [0.0], color="black", marker="^", s=60, zorder=5, label="Launch pad")
     ax.scatter([e_sim[-1]], [n_sim[-1]], color="#1f77b4", marker="o", s=55, zorder=5, label="Rumoca apogee")
 
     if case.measured.gnss_lat is not None and case.measured.gnss_lon is not None:
-        e_gnss, n_gnss = to_en(case.measured.gnss_lat, case.measured.gnss_lon)
+        e_gnss, n_gnss = lla_to_local_en_m(
+            case.measured.gnss_lat,
+            case.measured.gnss_lon,
+            ext.lat_deg,
+            ext.lon_deg,
+            ext.elevation_m,
+            spherical_earth=flight.use_spherical_earth,
+        )
         ax.plot(e_gnss, n_gnss, "k--", lw=1.6, label="Measured GNSS (12 sat)")
         ax.scatter([e_gnss[-1]], [n_gnss[-1]], color="#d62728", marker="x", s=65, lw=2.0, zorder=5, label="GNSS apogee")
 
@@ -361,7 +293,6 @@ def make_camoes_gnss_plot(
         )
     ax.legend(loc="best", fontsize=8)
 
-    # Right panel: AirBrakes deployment schedule + total body axial drag magnitude
     ax = axes[1]
     t_arr = flight.t
     if case.air_brakes_schedule is not None:
@@ -390,46 +321,39 @@ def make_camoes_gnss_plot(
     plt.close(fig)
 
 
-def _clean_json(val: object) -> object:
-    if isinstance(val, float):
-        return val if math.isfinite(val) else None
-    if isinstance(val, dict):
-        return {k: _clean_json(v) for k, v in val.items()}
-    if isinstance(val, list):
-        return [_clean_json(v) for v in val]
-    return val
-
-
-def _detect_cpu_model() -> str:
-    cpuinfo = Path("/proc/cpuinfo")
-    if cpuinfo.exists():
-        for line in cpuinfo.read_text(encoding="utf-8", errors="ignore").splitlines():
-            if line.startswith("model name") and ":" in line:
-                return line.split(":", 1)[1].strip()
-    return platform.processor() or "CPU"
-
-
 def write_metrics_json(metrics: list[AscentMetrics], json_path: Path = METRICS_JSON_PATH) -> None:
-    json_path.parent.mkdir(parents=True, exist_ok=True)
-    payload = _clean_json({
-        "rocketpy_version": importlib.metadata.version("rocketpy"),
-        "cpu_count": int(max(1, os.cpu_count() or 1)),
-        "cpu_model": _detect_cpu_model(),
-        "flights": [asdict(m) for m in metrics],
-    })
-    json_path.write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    write_json_report(
+        json_path,
+        {
+            **runtime_env_metadata(),
+            "flights": [asdict(m) for m in metrics],
+        },
+    )
+
+
+def _run_rocketpy_once(case: RocketPyFlightCase) -> tuple[Flight, float]:
+    t0 = time.perf_counter()
+    rp_fl = Flight(
+        rocket=case.rocket,
+        environment=case.environment,
+        rail_length=case.rail_length,
+        inclination=case.inclination,
+        heading=case.heading,
+        terminate_on_apogee=True,
+    )
+    return rp_fl, (time.perf_counter() - t0) * 1000.0
 
 
 def run_validation(
     write_outputs: bool = True,
     json_out: Path | None = METRICS_JSON_PATH,
-    markdown_out: Path | None = None,
 ) -> list[tuple[RocketPyFlightCase, RumocaAscentFlight, AscentMetrics]]:
     """Build and simulate all 4 official RocketPy flights on Rumoca 6-DoF."""
     cases = build_all_examples()
     plant = CPlant.from_build("rocketpy")
     runner = RocketPyCRunner()
     results: list[tuple[RocketPyFlightCase, RumocaAscentFlight, AscentMetrics]] = []
+
     for case in cases:
         t_apo_meas = float(case.measured.t[int(np.argmax(case.measured.alt_agl))])
         max_time = max(45.0, t_apo_meas * 1.8)
@@ -440,53 +364,31 @@ def run_validation(
         extract_ms = (time.perf_counter() - t0) * 1000.0
 
         # 2. RocketPy ascent-only baseline (1 warmup + 2 timed runs, median of timed runs)
-        rp_times_ms: list[float] = []
-        rp_fl = None
-        for idx in range(3):
-            t0 = time.perf_counter()
-            rp_fl = Flight(
-                rocket=case.rocket,
-                environment=case.environment,
-                rail_length=case.rail_length,
-                inclination=case.inclination,
-                heading=case.heading,
-                terminate_on_apogee=True,
-            )
-            dt_ms = (time.perf_counter() - t0) * 1000.0
-            if idx >= 1:
-                rp_times_ms.append(dt_ms)
-        assert rp_fl is not None
-        rp_ms = float(np.median(rp_times_ms))
+        (rp_fl, _), rp_ms = median_timed_runs(lambda c=case: _run_rocketpy_once(c), lambda pair: pair[1])
         rp_t_apo = float(rp_fl.apogee_time)
         rp_apo_agl = float(rp_fl.apogee - case.environment.elevation)
         rp_rtf = (rp_t_apo / (rp_ms / 1000.0)) if rp_ms > 0.0 else math.inf
 
         # 3. Rumoca Python/LSODA + compiled C plant (1 warmup + 2 timed runs, median of timed runs)
-        py_times_ms: list[float] = []
-        flight: RumocaAscentFlight | None = None
-        for idx in range(3):
-            flight = RumocaAscentFlight(
-                rocket=case.rocket,
-                environment=case.environment,
-                rail_length=case.rail_length,
-                inclination=case.inclination,
-                heading=case.heading,
-                max_time=max_time,
-                air_brakes_schedule=case.air_brakes_schedule,
-                coast_knots=case.coast_knots,
+        flight, py_ms = median_timed_runs(
+            lambda c=case, e=ext, mt=max_time: RumocaAscentFlight(
+                rocket=c.rocket,
+                environment=c.environment,
+                rail_length=c.rail_length,
+                inclination=c.inclination,
+                heading=c.heading,
+                max_time=mt,
+                air_brakes_schedule=c.air_brakes_schedule,
+                coast_knots=c.coast_knots,
                 plant=plant,
-                extracted=ext,
-            )
-            if idx >= 1:
-                py_times_ms.append(flight.solve_time_s * 1000.0)
-        assert flight is not None
-        py_ms = float(np.median(py_times_ms))
+                extracted=e,
+            ),
+            lambda fl: fl.solve_time_s * 1000.0,
+        )
         m = compare_with_telemetry(case.key, case.name, flight, case.measured)
         m.solve_time_ms = py_ms
         ascent_dur = max(0.0, flight.apogee_time - flight.out_of_rail_time)
         m.rtf = (ascent_dur / (py_ms / 1000.0)) if py_ms > 0.0 else math.inf
-        m.py_solver = flight.ode_solver
-        m.py_nfev = flight.nfev
 
         # 4. Rumoca pure-C99 adaptive DOPRI5 runner (1 warmup + 5 timed runs)
         c99 = run_ascent_c99(
@@ -533,10 +435,8 @@ def run_validation(
             make_camoes_gnss_plot(*camoes_entry)
         if json_out is not None:
             write_metrics_json(metrics_list, json_out)
-        if markdown_out is not None:
-            write_report(metrics_list, markdown_out)
-        print(f"[rocketpy-validate] wrote plots to {PLOT_PATH.parent.relative_to(REPO_ROOT)}"
-              + (f" and {json_out.relative_to(REPO_ROOT)}" if json_out is not None and json_out.is_relative_to(REPO_ROOT) else ""))
+        json_note = f" and {json_out.relative_to(REPO_ROOT)}" if (json_out is not None and json_out.is_relative_to(REPO_ROOT)) else ""
+        print(f"[rocketpy-validate] wrote plots to {PLOT_PATH.parent.relative_to(REPO_ROOT)}{json_note}")
     return results
 
 
@@ -547,14 +447,8 @@ if __name__ == "__main__":
         default=str(METRICS_JSON_PATH),
         help="Write RocketPy validation metrics JSON to this path (empty string disables).",
     )
-    parser.add_argument(
-        "--markdown-out",
-        default="",
-        help="Optional path to also write a standalone Markdown validation report.",
-    )
     cli_args = parser.parse_args()
     run_validation(
         write_outputs=True,
         json_out=Path(cli_args.json_out) if cli_args.json_out else None,
-        markdown_out=Path(cli_args.markdown_out) if cli_args.markdown_out else None,
     )

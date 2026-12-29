@@ -4,11 +4,8 @@
 from __future__ import annotations
 
 import argparse
-import importlib.metadata
 import json
 import math
-import os
-import platform
 import sys
 import tempfile
 import time
@@ -25,43 +22,42 @@ from rocketpy import MonteCarlo
 from rocketpy.simulation.monte_carlo import _seed_sequence_to_int
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-if str(REPO_ROOT / "python") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "python"))
+for _p in (REPO_ROOT, REPO_ROOT / "python"):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 from c_plant_wrapper import CPlant
 
+from rocketpy_bridge._common import (
+    PLOTS_DIR,
+    RESULTS_DIR,
+    clean_json,
+    runtime_env_metadata,
+    write_json_report,
+)
 from rocketpy_bridge.c_runner import (
     RocketPyCRunner,
     build_c99_config_from_extracted,
     run_monte_carlo_c99,
 )
 from rocketpy_bridge.examples import build_calisto_monte_carlo
-from rocketpy_bridge.extractor import extract_rocketpy_params
+from rocketpy_bridge.extractor import (
+    N_ENV,
+    N_MOT_MASS,
+    N_MOT_THRUST,
+    extract_rocketpy_params,
+)
 
-METRICS_JSON_PATH = REPO_ROOT / "results" / "rocketpy_mc_metrics.json"
-PLOT_PATH = REPO_ROOT / "results" / "plots" / "rocketpy_mc_benchmark.png"
-ROCKETPY_METRICS_PATH = REPO_ROOT / "results" / "rocketpy_metrics.json"
+METRICS_JSON_PATH = RESULTS_DIR / "rocketpy_mc_metrics.json"
+PLOT_PATH = PLOTS_DIR / "rocketpy_mc_benchmark.png"
+ROCKETPY_METRICS_PATH = RESULTS_DIR / "rocketpy_metrics.json"
 
-
-def _detect_cpu_model() -> str:
-    cpuinfo = Path("/proc/cpuinfo")
-    if cpuinfo.exists():
-        for line in cpuinfo.read_text(encoding="utf-8", errors="ignore").splitlines():
-            if line.startswith("model name") and ":" in line:
-                return line.split(":", 1)[1].strip()
-    return platform.processor() or "CPU"
-
-
-def _clean_json(val: object) -> object:
-    if isinstance(val, float):
-        return val if math.isfinite(val) else None
-    if isinstance(val, dict):
-        return {k: _clean_json(v) for k, v in val.items()}
-    if isinstance(val, list):
-        return [_clean_json(v) for v in val]
-    return val
+_SHORT_FLIGHT_LABELS: dict[str, str] = {
+    "bella_lui": "Bella Lui",
+    "ndrt_2020": "NDRT",
+    "cavour": "Cavour",
+    "camoes": "Camões",
+}
 
 
 def _sample_rocketpy_stochastic(bundle: Any, n_sims: int, seed: int, plant: CPlant) -> tuple[float, np.ndarray, list[Any]]:
@@ -106,7 +102,6 @@ def _sample_parametric_calisto(
     ext_nom = extract_rocketpy_params(bundle.rocket, bundle.environment, rail_length=bundle.rail_length)
     p_base = plant.make_params(ext_nom.params)
 
-    # Resolve parameter slice indices once
     s_mass = plant.p_slot("mot_mass_tab")
     s_mdot = plant.p_slot("mot_mdot_tab")
     s_thrust = plant.p_slot("mot_thrust_tab")
@@ -130,30 +125,27 @@ def _sample_parametric_calisto(
     rho_grain_draws = np.maximum(500.0, rng.normal(1815.0, 50.0, size=n_sims))
     rho_scale = rho_grain_draws / 1815.0
     dm_prop = nom_prop_mass * (rho_scale - 1.0)
-    prop_frac = np.linspace(1.0, 0.0, 64, dtype=np.float64)[None, :]
-    p_batch[:, s_mass : s_mass + 64] += dm_rocket[:, None] + dm_prop[:, None] * prop_frac
+    prop_frac = np.linspace(1.0, 0.0, N_MOT_MASS, dtype=np.float64)[None, :]
+    p_batch[:, s_mass : s_mass + N_MOT_MASS] += dm_rocket[:, None] + dm_prop[:, None] * prop_frac
 
     impulse_draws = np.maximum(1000.0, rng.normal(6500.0, 1000.0, size=n_sims))
     imp_scale = impulse_draws / nom_impulse
-    p_batch[:, s_thrust : s_thrust + 128] *= imp_scale[:, None]
-    p_batch[:, s_mdot : s_mdot + 128] *= rho_scale[:, None]
+    p_batch[:, s_thrust : s_thrust + N_MOT_THRUST] *= imp_scale[:, None]
+    p_batch[:, s_mdot : s_mdot + N_MOT_THRUST] *= rho_scale[:, None]
 
-    # Inertia perturbation about nominal CM
     dI22 = rng.normal(0.0, 0.01, size=n_sims)
     dI33 = rng.normal(0.0, 0.01, size=n_sims)
-    p_batch[:, s_Iyy : s_Iyy + 64] = np.maximum(0.05, p_batch[:, s_Iyy : s_Iyy + 64] + dI22[:, None])
-    p_batch[:, s_Izz : s_Izz + 64] = np.maximum(0.05, p_batch[:, s_Izz : s_Izz + 64] + dI33[:, None])
+    p_batch[:, s_Iyy : s_Iyy + N_MOT_MASS] = np.maximum(0.05, p_batch[:, s_Iyy : s_Iyy + N_MOT_MASS] + dI22[:, None])
+    p_batch[:, s_Izz : s_Izz + N_MOT_MASS] = np.maximum(0.05, p_batch[:, s_Izz : s_Izz + N_MOT_MASS] + dI33[:, None])
 
-    # Rocket radius perturbation -> cross-sectional reference area S_ref
     dr = rng.normal(0.0, 0.0127 / 2000.0, size=n_sims)
     r_draws = np.maximum(0.01, nom_radius + dr)
     p_batch[:, s_Sref] = math.pi * r_draws * r_draws
 
-    # Wind velocity scale factors
     wx_scale = rng.normal(1.0, 0.15, size=n_sims)
     wy_scale = rng.normal(1.0, 0.15, size=n_sims)
-    p_batch[:, s_we : s_we + 64] *= wx_scale[:, None]
-    p_batch[:, s_wn : s_wn + 64] *= wy_scale[:, None]
+    p_batch[:, s_we : s_we + N_ENV] *= wx_scale[:, None]
+    p_batch[:, s_wn : s_wn + N_ENV] *= wy_scale[:, None]
 
     inc_draws = rng.normal(bundle.inclination_mean, bundle.inclination_std, size=n_sims)
     hdg_draws = rng.normal(bundle.heading_mean, bundle.heading_std, size=n_sims)
@@ -169,6 +161,45 @@ def _sample_parametric_calisto(
         for i in range(n_sims)
     ]
     return time.perf_counter() - t0, p_batch, cfg_bufs
+
+
+def _build_mode_entry(
+    *,
+    label: str,
+    cpu_cores: int,
+    n_sims: int,
+    sample_wall_s: float | None,
+    solve_wall_s: float,
+    rp_ser_ms: float | None,
+    rp_par_ms: float | None,
+    apogees_agl: np.ndarray,
+    t_apos: np.ndarray,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Construct a standardized Monte Carlo benchmark mode summary dict."""
+    total_wall_s = solve_wall_s if sample_wall_s is None else (sample_wall_s + solve_wall_s)
+    ms_per_sim = (total_wall_s / n_sims) * 1000.0
+    entry: dict[str, Any] = {
+        "label": label,
+        "cpu_cores": int(cpu_cores),
+        "n_sims": int(n_sims),
+        "sample_wall_s": sample_wall_s,
+        "solve_wall_s": solve_wall_s,
+        "total_wall_s": total_wall_s,
+        "ms_per_sim": ms_per_sim,
+        "sims_per_s": n_sims / total_wall_s,
+        "projected_1000_s": total_wall_s * (1000.0 / n_sims),
+        "speedup_vs_rp_serial": (rp_ser_ms / ms_per_sim) if rp_ser_ms is not None else 1.0,
+        "speedup_vs_rp_parallel": (rp_par_ms / ms_per_sim) if rp_par_ms is not None else None,
+        "apogee_agl_mean_m": float(np.mean(apogees_agl)),
+        "apogee_agl_std_m": float(np.std(apogees_agl)),
+        "t_apo_mean_s": float(np.mean(t_apos)),
+    }
+    if sample_wall_s is not None:
+        entry["solve_ms_per_sim"] = (solve_wall_s / n_sims) * 1000.0
+    if extra:
+        entry.update(extra)
+    return entry
 
 
 def _make_benchmark_plot(
@@ -187,50 +218,64 @@ def _make_benchmark_plot(
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.9), constrained_layout=True)
     fig.suptitle(f"RocketPy vs Rumoca Ascent-Only CPU Benchmark ({cpu_count} CPU Cores)", fontsize=13, fontweight="bold")
 
-    # Panel 1: Log-scale per-flight runtime [ms/sim] across 4 real flights + Calisto MC
+    # Panel 1: Grouped log-scale per-flight runtime [ms/sim] across 4 real flights + Calisto MC
     ax = axes[0]
-    labels: list[str] = []
-    vals: list[float] = []
-    colors: list[str] = []
+    groups: list[tuple[str, list[tuple[str, float, str]]]] = []
 
     if single_flights_path is not None and single_flights_path.exists():
         sf_data = json.loads(single_flights_path.read_text(encoding="utf-8"))
         for f in sf_data.get("flights", []):
-            short = f["key"].replace("bella_lui", "Bella").replace("ndrt_2020", "NDRT").replace("cavour", "Cavour").replace("camoes", "Camões")
+            g_lbl = _SHORT_FLIGHT_LABELS.get(f["key"], f["key"])
+            entries: list[tuple[str, float, str]] = []
             if f.get("rp_solve_time_ms") is not None:
-                labels.append(f"{short}\n(RP)")
-                vals.append(float(f["rp_solve_time_ms"]))
-                colors.append("#d62728")
+                entries.append(("RocketPy (Py/LSODA)", float(f["rp_solve_time_ms"]), "#d62728"))
+            if f.get("solve_time_ms") is not None:
+                entries.append(("Rumoca (Py/LSODA)", float(f["solve_time_ms"]), "#ff7f0e"))
             if f.get("c99_solve_time_ms") is not None:
-                labels.append(f"{short}\n(C99)")
-                vals.append(float(f["c99_solve_time_ms"]))
-                colors.append("#1f77b4")
+                entries.append(("Rumoca (C99/DOPRI5)", float(f["c99_solve_time_ms"]), "#1f77b4"))
+            if entries:
+                groups.append((g_lbl, entries))
 
-    mc_bars = [
-        ("rp_serial", "Calisto MC\nRP (1c)", "#d62728"),
-        ("rp_parallel", f"Calisto MC\nRP ({cpu_count}c)", "#ff9896"),
-        ("rumoca_param_1core", "Calisto MC\nC99 (1c)", "#1f77b4"),
-        ("rumoca_param_omp", f"Calisto MC\nC99 ({cpu_count}c)", "#2ca02c"),
-    ]
-    for mkey, lbl, col in mc_bars:
-        if mkey in modes and modes[mkey].get("ms_per_sim") is not None:
-            labels.append(lbl)
-            vals.append(float(modes[mkey]["ms_per_sim"]))
-            colors.append(col)
+    mc_1c: list[tuple[str, float, str]] = []
+    if "rp_serial" in modes:
+        mc_1c.append(("RocketPy (Py/LSODA)", float(modes["rp_serial"]["ms_per_sim"]), "#d62728"))
+    if "rumoca_param_1core" in modes:
+        mc_1c.append(("Rumoca (C99/DOPRI5)", float(modes["rumoca_param_1core"]["ms_per_sim"]), "#1f77b4"))
+    if mc_1c:
+        groups.append(("Calisto MC\n(1 core)", mc_1c))
 
-    x = np.arange(len(vals))
-    bars = ax.bar(x, vals, color=colors, edgecolor="#333333", linewidth=0.5)
+    mc_nc: list[tuple[str, float, str]] = []
+    if "rp_parallel" in modes:
+        mc_nc.append(("RocketPy (Py/LSODA)", float(modes["rp_parallel"]["ms_per_sim"]), "#d62728"))
+    if "rumoca_param_omp" in modes:
+        mc_nc.append(("Rumoca (C99/DOPRI5)", float(modes["rumoca_param_omp"]["ms_per_sim"]), "#1f77b4"))
+    if mc_nc:
+        groups.append((f"Calisto MC\n({cpu_count} cores)", mc_nc))
+
+    all_vals: list[float] = []
+    seen_legend: set[str] = set()
+    x_centers = np.arange(len(groups), dtype=np.float64)
+    for gx, (_, entries) in zip(x_centers, groups, strict=False):
+        n_b = len(entries)
+        w = 0.25 if n_b >= 3 else 0.32
+        offsets = (np.arange(n_b, dtype=np.float64) - 0.5 * (n_b - 1)) * (w + 0.02)
+        for off, (series_lbl, val, col) in zip(offsets, entries, strict=False):
+            lbl_arg = series_lbl if series_lbl not in seen_legend else "_nolegend_"
+            seen_legend.add(series_lbl)
+            bar = ax.bar(gx + off, val, width=w, color=col, edgecolor="#333333", linewidth=0.5, label=lbl_arg)
+            all_vals.append(val)
+            txt = f"{val:.1f}" if val < 10.0 else f"{val:.0f}"
+            ax.text(bar[0].get_x() + bar[0].get_width() * 0.5, val * 1.12, txt, ha="center", va="bottom", fontsize=6.4)
+
     ax.set_yscale("log")
-    ax.set_xticks(x)
-    ax.set_xticklabels(labels, fontsize=7.0, rotation=35, ha="right")
+    ax.set_xticks(x_centers)
+    ax.set_xticklabels([g[0] for g in groups], fontsize=7.8)
     ax.set_ylabel("Ascent Runtime [ms / flight] (log scale)")
     ax.set_title("Per-Flight Ascent CPU Runtime", fontsize=11, fontweight="bold")
     ax.grid(True, axis="y", which="both", alpha=0.3)
-    if vals:
-        ax.set_ylim(min(vals) * 0.4, max(vals) * 3.5)
-    for b, v in zip(bars, vals, strict=False):
-        txt = f"{v:.1f}" if v < 10.0 else f"{v:.0f}"
-        ax.text(b.get_x() + b.get_width() * 0.5, v * 1.15, txt, ha="center", va="bottom", fontsize=6.8)
+    if all_vals:
+        ax.set_ylim(min(all_vals) * 0.45, max(all_vals) * 4.5)
+    ax.legend(loc="upper left", fontsize=7.5, framealpha=0.9)
 
     # Panel 2: Apogee AGL distribution histogram
     ax = axes[1]
@@ -277,8 +322,8 @@ def run_benchmark(
     plot_out: Path = PLOT_PATH,
     single_flights_path: Path | None = ROCKETPY_METRICS_PATH,
 ) -> dict[str, Any]:
-    cpu_count = max(1, os.cpu_count() or 1)
-    cpu_model = _detect_cpu_model()
+    env_meta = runtime_env_metadata()
+    cpu_count = int(env_meta["cpu_count"])
     bundle = build_calisto_monte_carlo()
     elev_m = float(bundle.environment.elevation)
     plant = CPlant.from_build("rocketpy")
@@ -310,23 +355,18 @@ def run_benchmark(
         rp_east = np.asarray(mc_serial.results["apogee_x"], dtype=np.float64)
         rp_north = np.asarray(mc_serial.results["apogee_y"], dtype=np.float64)
         rp_t_apo = np.asarray(mc_serial.results["apogee_time"], dtype=np.float64)
-        rp_ser_ms = (rp_ser_wall / n_rocketpy) * 1000.0
-        modes["rp_serial"] = {
-            "label": "RocketPy MonteCarlo (serial)",
-            "cpu_cores": 1,
-            "n_sims": int(n_rocketpy),
-            "sample_wall_s": None,
-            "solve_wall_s": rp_ser_wall,
-            "total_wall_s": rp_ser_wall,
-            "ms_per_sim": rp_ser_ms,
-            "sims_per_s": n_rocketpy / rp_ser_wall,
-            "projected_1000_s": rp_ser_ms,
-            "speedup_vs_rp_serial": 1.0,
-            "speedup_vs_rp_parallel": None,
-            "apogee_agl_mean_m": float(np.mean(rp_apogees)),
-            "apogee_agl_std_m": float(np.std(rp_apogees)),
-            "t_apo_mean_s": float(np.mean(rp_t_apo)),
-        }
+        modes["rp_serial"] = _build_mode_entry(
+            label="RocketPy MonteCarlo (serial)",
+            cpu_cores=1,
+            n_sims=n_rocketpy,
+            sample_wall_s=None,
+            solve_wall_s=rp_ser_wall,
+            rp_ser_ms=None,
+            rp_par_ms=None,
+            apogees_agl=rp_apogees,
+            t_apos=rp_t_apo,
+        )
+        rp_ser_ms = float(modes["rp_serial"]["ms_per_sim"])
         print(
             f"[rocketpy-mc] RocketPy serial (1c, N={n_rocketpy}): {rp_ser_wall:.2f} s "
             f"({rp_ser_ms:.1f} ms/sim, apogee={np.mean(rp_apogees):.1f} ± {np.std(rp_apogees):.1f} m)"
@@ -352,23 +392,19 @@ def run_benchmark(
             )
             rp_par_wall = time.perf_counter() - t0
             rp_par_apogees = np.asarray(mc_par.results["apogee"], dtype=np.float64) - elev_m
+            rp_par_tapos = np.asarray(mc_par.results["apogee_time"], dtype=np.float64)
             rp_par_ms = (rp_par_wall / n_rocketpy) * 1000.0
-            modes["rp_parallel"] = {
-                "label": "RocketPy MonteCarlo (parallel)",
-                "cpu_cores": int(cpu_count),
-                "n_sims": int(n_rocketpy),
-                "sample_wall_s": None,
-                "solve_wall_s": rp_par_wall,
-                "total_wall_s": rp_par_wall,
-                "ms_per_sim": rp_par_ms,
-                "sims_per_s": n_rocketpy / rp_par_wall,
-                "projected_1000_s": rp_par_ms,
-                "speedup_vs_rp_serial": rp_ser_ms / rp_par_ms,
-                "speedup_vs_rp_parallel": 1.0,
-                "apogee_agl_mean_m": float(np.mean(rp_par_apogees)),
-                "apogee_agl_std_m": float(np.std(rp_par_apogees)),
-                "t_apo_mean_s": float(np.mean(np.asarray(mc_par.results["apogee_time"], dtype=np.float64))),
-            }
+            modes["rp_parallel"] = _build_mode_entry(
+                label="RocketPy MonteCarlo (parallel)",
+                cpu_cores=cpu_count,
+                n_sims=n_rocketpy,
+                sample_wall_s=None,
+                solve_wall_s=rp_par_wall,
+                rp_ser_ms=rp_ser_ms,
+                rp_par_ms=rp_par_ms,
+                apogees_agl=rp_par_apogees,
+                t_apos=rp_par_tapos,
+            )
             modes["rp_serial"]["speedup_vs_rp_parallel"] = rp_par_ms / rp_ser_ms
             print(
                 f"[rocketpy-mc] RocketPy parallel ({cpu_count}c, N={n_rocketpy}): {rp_par_wall:.2f} s "
@@ -377,54 +413,37 @@ def run_benchmark(
 
         # Mode 3: Rumoca C99 + RocketPy Stochastic* sampler (drop-in hybrid, N = n_rocketpy)
         samp_hyb_s, p_hyb, cfg_hyb = _sample_rocketpy_stochastic(bundle, n_rocketpy, seed, plant)
-        # Warmup 1 flight
         run_monte_carlo_c99(p_hyb[:1], cfg_hyb[:1], n_threads=1, runner=runner)
         hyb_1c_solve_s, hyb_res = run_monte_carlo_c99(p_hyb, cfg_hyb, n_threads=1, runner=runner)
         hyb_omp_solve_s, _ = run_monte_carlo_c99(p_hyb, cfg_hyb, n_threads=n_threads_omp, runner=runner)
         hyb_apos = np.array([r.apogee_agl_m for r in hyb_res], dtype=np.float64)
         hyb_tapos = np.array([r.apogee_time_s for r in hyb_res], dtype=np.float64)
 
-        hyb_1c_total_s = samp_hyb_s + hyb_1c_solve_s
-        hyb_1c_ms = (hyb_1c_total_s / n_rocketpy) * 1000.0
-        modes["rumoca_hybrid_1core"] = {
-            "label": "Rumoca C99 + RocketPy sampler (1c)",
-            "cpu_cores": 1,
-            "n_sims": int(n_rocketpy),
-            "sample_wall_s": samp_hyb_s,
-            "solve_wall_s": hyb_1c_solve_s,
-            "total_wall_s": hyb_1c_total_s,
-            "ms_per_sim": hyb_1c_ms,
-            "solve_ms_per_sim": (hyb_1c_solve_s / n_rocketpy) * 1000.0,
-            "sims_per_s": n_rocketpy / hyb_1c_total_s,
-            "projected_1000_s": hyb_1c_ms,
-            "speedup_vs_rp_serial": rp_ser_ms / hyb_1c_ms,
-            "speedup_vs_rp_parallel": (rp_par_ms / hyb_1c_ms) if rp_par_ms else None,
-            "apogee_agl_mean_m": float(np.mean(hyb_apos)),
-            "apogee_agl_std_m": float(np.std(hyb_apos)),
-            "t_apo_mean_s": float(np.mean(hyb_tapos)),
-        }
-        hyb_omp_total_s = samp_hyb_s + hyb_omp_solve_s
-        hyb_omp_ms = (hyb_omp_total_s / n_rocketpy) * 1000.0
-        modes["rumoca_hybrid_omp"] = {
-            "label": "Rumoca C99 + RocketPy sampler (OpenMP)",
-            "cpu_cores": int(n_threads_omp),
-            "n_sims": int(n_rocketpy),
-            "sample_wall_s": samp_hyb_s,
-            "solve_wall_s": hyb_omp_solve_s,
-            "total_wall_s": hyb_omp_total_s,
-            "ms_per_sim": hyb_omp_ms,
-            "solve_ms_per_sim": (hyb_omp_solve_s / n_rocketpy) * 1000.0,
-            "sims_per_s": n_rocketpy / hyb_omp_total_s,
-            "projected_1000_s": hyb_omp_ms,
-            "speedup_vs_rp_serial": rp_ser_ms / hyb_omp_ms,
-            "speedup_vs_rp_parallel": (rp_par_ms / hyb_omp_ms) if rp_par_ms else None,
-            "apogee_agl_mean_m": float(np.mean(hyb_apos)),
-            "apogee_agl_std_m": float(np.std(hyb_apos)),
-            "t_apo_mean_s": float(np.mean(hyb_tapos)),
-        }
+        modes["rumoca_hybrid_1core"] = _build_mode_entry(
+            label="Rumoca C99 + RocketPy sampler (1c)",
+            cpu_cores=1,
+            n_sims=n_rocketpy,
+            sample_wall_s=samp_hyb_s,
+            solve_wall_s=hyb_1c_solve_s,
+            rp_ser_ms=rp_ser_ms,
+            rp_par_ms=rp_par_ms,
+            apogees_agl=hyb_apos,
+            t_apos=hyb_tapos,
+        )
+        modes["rumoca_hybrid_omp"] = _build_mode_entry(
+            label="Rumoca C99 + RocketPy sampler (OpenMP)",
+            cpu_cores=n_threads_omp,
+            n_sims=n_rocketpy,
+            sample_wall_s=samp_hyb_s,
+            solve_wall_s=hyb_omp_solve_s,
+            rp_ser_ms=rp_ser_ms,
+            rp_par_ms=rp_par_ms,
+            apogees_agl=hyb_apos,
+            t_apos=hyb_tapos,
+        )
         print(
             f"[rocketpy-mc] Hybrid C99+sampler (N={n_rocketpy}): sample={samp_hyb_s:.2f} s, "
-            f"solve 1c={hyb_1c_solve_s*1000:.1f} ms / {n_threads_omp}c={hyb_omp_solve_s*1000:.1f} ms"
+            f"solve 1c={hyb_1c_solve_s * 1000:.1f} ms / {n_threads_omp}c={hyb_omp_solve_s * 1000:.1f} ms"
         )
 
         # Modes 4 & 5: Rumoca pure C99 parametric MC (n_rumoca_serial on 1c, n_rumoca_omp on OpenMP)
@@ -438,66 +457,50 @@ def run_benchmark(
         param_1c_solve_s, param_res = run_monte_carlo_c99(
             p_param[:n_rumoca_serial], cfg_param[:n_rumoca_serial], n_threads=1, runner=runner
         )
-        param_1c_total_s = samp_1c_s + param_1c_solve_s
-        param_1c_ms = (param_1c_total_s / n_rumoca_serial) * 1000.0
         rum_1c_apos = np.array([r.apogee_agl_m for r in param_res], dtype=np.float64)
         rum_1c_tapos = np.array([r.apogee_time_s for r in param_res], dtype=np.float64)
-
-        modes["rumoca_param_1core"] = {
-            "label": "Rumoca C99 parametric MC (serial)",
-            "cpu_cores": 1,
-            "n_sims": int(n_rumoca_serial),
-            "sample_wall_s": samp_1c_s,
-            "solve_wall_s": param_1c_solve_s,
-            "total_wall_s": param_1c_total_s,
-            "ms_per_sim": param_1c_ms,
-            "solve_ms_per_sim": (param_1c_solve_s / n_rumoca_serial) * 1000.0,
-            "sims_per_s": n_rumoca_serial / param_1c_total_s,
-            "projected_1000_s": param_1c_total_s * (1000.0 / n_rumoca_serial),
-            "speedup_vs_rp_serial": rp_ser_ms / param_1c_ms,
-            "speedup_vs_rp_parallel": (rp_par_ms / param_1c_ms) if rp_par_ms else None,
-            "apogee_agl_mean_m": float(np.mean(rum_1c_apos)),
-            "apogee_agl_std_m": float(np.std(rum_1c_apos)),
-            "t_apo_mean_s": float(np.mean(rum_1c_tapos)),
-        }
+        modes["rumoca_param_1core"] = _build_mode_entry(
+            label="Rumoca C99 parametric MC (serial)",
+            cpu_cores=1,
+            n_sims=n_rumoca_serial,
+            sample_wall_s=samp_1c_s,
+            solve_wall_s=param_1c_solve_s,
+            rp_ser_ms=rp_ser_ms,
+            rp_par_ms=rp_par_ms,
+            apogees_agl=rum_1c_apos,
+            t_apos=rum_1c_tapos,
+        )
+        p1c = modes["rumoca_param_1core"]
         print(
-            f"[rocketpy-mc] Rumoca C99 parametric (1c, N={n_rumoca_serial}): total={param_1c_total_s:.3f} s "
-            f"(solve={param_1c_solve_s:.3f} s, {param_1c_ms:.2f} ms/sim, speedup={rp_ser_ms / param_1c_ms:.1f}x vs RP 1c)"
+            f"[rocketpy-mc] Rumoca C99 parametric (1c, N={n_rumoca_serial}): total={p1c['total_wall_s']:.3f} s "
+            f"(solve={param_1c_solve_s:.3f} s, {p1c['ms_per_sim']:.2f} ms/sim, speedup={p1c['speedup_vs_rp_serial']:.1f}x vs RP 1c)"
         )
 
         param_omp_solve_s, param_omp_res = run_monte_carlo_c99(
             p_param[:n_rumoca_omp], cfg_param[:n_rumoca_omp], n_threads=n_threads_omp, runner=runner
         )
-        param_omp_total_s = samp_omp_s + param_omp_solve_s
-        param_omp_ms = (param_omp_total_s / n_rumoca_omp) * 1000.0
         rum_apos = np.array([r.apogee_agl_m for r in param_omp_res], dtype=np.float64)
         rum_east = np.array([r.apogee_east_m for r in param_omp_res], dtype=np.float64)
         rum_north = np.array([r.apogee_north_m for r in param_omp_res], dtype=np.float64)
         rum_tapos = np.array([r.apogee_time_s for r in param_omp_res], dtype=np.float64)
         max_omp_diff = float(np.max(np.abs(rum_apos[:n_cmp] - rum_1c_apos[:n_cmp])))
-        modes["rumoca_param_omp"] = {
-            "label": "Rumoca C99 parametric MC (OpenMP)",
-            "cpu_cores": int(n_threads_omp),
-            "n_sims": int(n_rumoca_omp),
-            "sample_wall_s": samp_omp_s,
-            "solve_wall_s": param_omp_solve_s,
-            "total_wall_s": param_omp_total_s,
-            "ms_per_sim": param_omp_ms,
-            "solve_ms_per_sim": (param_omp_solve_s / n_rumoca_omp) * 1000.0,
-            "sims_per_s": n_rumoca_omp / param_omp_total_s,
-            "projected_1000_s": param_omp_total_s * (1000.0 / n_rumoca_omp),
-            "speedup_vs_rp_serial": rp_ser_ms / param_omp_ms,
-            "speedup_vs_rp_parallel": (rp_par_ms / param_omp_ms) if rp_par_ms else None,
-            "apogee_agl_mean_m": float(np.mean(rum_apos)),
-            "apogee_agl_std_m": float(np.std(rum_apos)),
-            "t_apo_mean_s": float(np.mean(rum_tapos)),
-            "max_omp_vs_serial_apo_diff_m": max_omp_diff,
-        }
+        modes["rumoca_param_omp"] = _build_mode_entry(
+            label="Rumoca C99 parametric MC (OpenMP)",
+            cpu_cores=n_threads_omp,
+            n_sims=n_rumoca_omp,
+            sample_wall_s=samp_omp_s,
+            solve_wall_s=param_omp_solve_s,
+            rp_ser_ms=rp_ser_ms,
+            rp_par_ms=rp_par_ms,
+            apogees_agl=rum_apos,
+            t_apos=rum_tapos,
+            extra={"max_omp_vs_serial_apo_diff_m": max_omp_diff},
+        )
+        pomp = modes["rumoca_param_omp"]
         print(
             f"[rocketpy-mc] Rumoca C99 parametric ({n_threads_omp}c OpenMP, N={n_rumoca_omp}): "
-            f"total={param_omp_total_s:.3f} s (solve={param_omp_solve_s:.3f} s, {param_omp_ms:.2f} ms/sim, "
-            f"speedup={((rp_par_ms / param_omp_ms) if rp_par_ms else 0.0):.1f}x vs RP {cpu_count}c, "
-            f"omp_diff={max_omp_diff:.2e} m)"
+            f"total={pomp['total_wall_s']:.3f} s (solve={param_omp_solve_s:.3f} s, {pomp['ms_per_sim']:.2f} ms/sim, "
+            f"speedup={(pomp['speedup_vs_rp_parallel'] or 0.0):.1f}x vs RP {cpu_count}c, omp_diff={max_omp_diff:.2e} m)"
         )
 
     _make_benchmark_plot(
@@ -513,10 +516,8 @@ def run_benchmark(
         single_flights_path=single_flights_path,
     )
 
-    payload = _clean_json({
-        "rocketpy_version": importlib.metadata.version("rocketpy"),
-        "cpu_count": int(cpu_count),
-        "cpu_model": cpu_model,
+    payload: dict[str, Any] = {
+        **env_meta,
         "omp_max_threads": int(n_threads_omp),
         "n_rocketpy": int(n_rocketpy),
         "n_rumoca_serial": int(n_rumoca_serial),
@@ -528,11 +529,12 @@ def run_benchmark(
             "elevation_m": elev_m,
         },
         "modes": modes,
-    })
-    json_out.parent.mkdir(parents=True, exist_ok=True)
-    json_out.write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    print(f"[rocketpy-mc] wrote {json_out} and {plot_out}")
-    return payload  # type: ignore[return-value]
+    }
+    write_json_report(json_out, payload)
+    j_lbl = json_out.relative_to(REPO_ROOT) if json_out.is_relative_to(REPO_ROOT) else json_out
+    p_lbl = plot_out.relative_to(REPO_ROOT) if plot_out.is_relative_to(REPO_ROOT) else plot_out
+    print(f"[rocketpy-mc] wrote {j_lbl} and {p_lbl}")
+    return clean_json(payload)  # type: ignore[return-value]
 
 
 def main() -> None:

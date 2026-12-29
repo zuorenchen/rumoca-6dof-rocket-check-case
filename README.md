@@ -71,10 +71,11 @@ python/
   benchmark.py                    C99 HIL latency/RTF and JAX vmap+jit benchmarks + JSON metrics
   build_pages.py                  Builds minimal Markdown-style static HTML site into build/site/
 rocketpy_bridge/
+  _common.py                      Shared WGS-84 constants/projections, timing, CPU metadata, & JSON helpers
   fetch_examples.py               SHA-256 pinned fetcher for RocketPy real-flight & Calisto MC datasets
   extractor.py                    Extracts SI parameter arrays from rocketpy.Rocket & Environment
   c_runner.py                     ctypes wrapper around build/librocketpy_runner.so (single & OpenMP MC)
-  rumoca_flight.py                6-DoF ascent runner (burnout knot, apogee root, AirBrakes wrench)
+  rumoca_flight.py                6-DoF LSODA ascent runner (burnout knot, apogee root, 41×41 AirBrakes)
   examples.py                     Official RocketPy flights (Bella Lui, NDRT, Cavour, Camões) & Calisto MC
   validate_examples.py            Real-flight telemetry validation, runtime comparison, JSON & plots
   benchmark_monte_carlo.py        CPU-only Calisto Monte Carlo benchmark (RocketPy vs Rumoca C99/OpenMP)
@@ -135,17 +136,15 @@ All CasADi symbolic and JAX `jit`/`vmap`/`jacfwd` checks are enforced in [tests/
 # 1. Install core dependencies (+ optional RocketPy real-flight validation deps)
 pip install -r requirements.txt -r requirements-rocketpy.txt
 
-# 2. Fetch pinned RocketPy datasets (optional) & run the full local pipeline:
+# 2. Fetch pinned RocketPy datasets & run the full local pipeline (-> build/site/index.html):
 make rocketpy-fetch
 make pipeline
-make rocketpy-validate
-make pages   # -> build/site/index.html
 ```
 
-Individual `Makefile` targets: `make fetch`, `make rocketpy-fetch`, `make all`, `make sim`, `make ascent-orbit`, `make validate`, `make simupy-plots`, `make rocketpy-validate`, `make test`, `make benchmark`, `make pages`, `make secret-check`, and `make clean`.
+Individual `Makefile` targets: `make fetch`, `make rocketpy-fetch`, `make all`, `make sim`, `make ascent-orbit`, `make validate`, `make simupy-plots`, `make rocketpy-validate`, `make rocketpy-mc`, `make test`, `make benchmark`, `make pages`, `make secret-check`, and `make clean`.
 
 ### Automated CI Pipelines (GitHub Actions)
-- **[`.github/workflows/ci.yml`](.github/workflows/ci.yml):** Runs on pushes and PRs to `main` (and manual dispatch). Executes **Gitleaks** (`gitleaks/gitleaks-action@v3`) secret scanning and internal path hygiene, caches NESC and RocketPy reference data (`nesc-ref-v3`), compiles all Modelica plants to C99/CasADi/JAX, runs C99 and Python check-cases, RocketPy real-flight validations, SimuPy-style plots, `pytest` (JUnit XML), HIL/JAX benchmarks, builds `build/site/` via `python/build_pages.py`, and uploads `rumoca-6dof-artifacts` and `pages-site`.
+- **[`.github/workflows/ci.yml`](.github/workflows/ci.yml):** Runs on pushes and PRs to `main` (and manual dispatch). Executes **Gitleaks** (`gitleaks/gitleaks-action@v3`) secret scanning and internal path hygiene, caches NESC and RocketPy reference data (`nesc-ref-v4`), compiles all Modelica plants to C99/CasADi/JAX, runs C99 and Python check-cases, RocketPy real-flight validations and Calisto Monte Carlo CPU benchmarks, SimuPy-style plots, `pytest` (JUnit XML), HIL/JAX benchmarks, builds `build/site/` via `python/build_pages.py`, and uploads `rumoca-6dof-artifacts` and `pages-site`.
 - **[`.github/workflows/pages.yml`](.github/workflows/pages.yml):** Deploys the `pages-site` artifact from each successful `6-DoF CI Pipeline` run on `main` (or manual dispatch) directly to [GitHub Pages](https://zuorenchen.github.io/rumoca-6dof-rocket-check-case/).
 - **[`.github/workflows/rumoca-compat.yml`](.github/workflows/rumoca-compat.yml):** Runs weekly (Mondays 06:00 UTC) and on manual dispatch against the latest PyPI `rumoca` release to catch upstream compiler regressions early.
 

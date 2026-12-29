@@ -238,6 +238,8 @@ def test_rumoca_flight_explicit_dop853_override() -> None:
 
 
 def test_c99_monte_carlo_openmp_matches_serial() -> None:
+    from rocketpy_bridge.extractor import N_MOT_MASS
+
     plant = CPlant.from_build("rocketpy")
     runner = RocketPyCRunner()
     bundle = build_calisto_monte_carlo()
@@ -248,7 +250,7 @@ def test_c99_monte_carlo_openmp_matches_serial() -> None:
     n_sims = 8
     p_batch = np.broadcast_to(p_base, (n_sims, plant.p_len)).copy()
     s_mass = plant.p_slot("mot_mass_tab")
-    p_batch[:, s_mass : s_mass + 64] += rng.normal(0.0, 0.3, size=(n_sims, 1))
+    p_batch[:, s_mass : s_mass + N_MOT_MASS] += rng.normal(0.0, 0.3, size=(n_sims, 1))
     cfgs = [
         build_c99_config_from_extracted(
             ext_nom,

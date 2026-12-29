@@ -14,6 +14,17 @@ N_MOT_THRUST = 128
 N_MACH = 32
 MAX_SURFACES = 6
 
+INPUT_SLOT_NAMES: tuple[str, ...] = (
+    "motor_on",
+    "F_aero_ext_bx",
+    "F_aero_ext_by",
+    "F_aero_ext_bz",
+    "M_aero_ext_bx",
+    "M_aero_ext_by",
+    "M_aero_ext_bz",
+)
+EXT_WRENCH_SLOT_NAMES: tuple[str, ...] = INPUT_SLOT_NAMES[1:]
+
 
 @dataclass
 class RocketPyExtractedParams:
@@ -75,6 +86,12 @@ def _repair_nonfinite_or_spike(arr: np.ndarray, limit: float = 1.0e6) -> np.ndar
     elif np.all(bad):
         out[:] = 0.0
     return out
+
+
+def _sample_1d_clamped(fn: Any, grid: np.ndarray, limit: float = 1.0e6) -> np.ndarray:
+    """Sample a 1-D RocketPy Function across `grid` (clamped to bounds) and repair spikes."""
+    raw = np.array([_eval_func_clamped(fn, float(x)) for x in grid], dtype=np.float64)
+    return _repair_nonfinite_or_spike(raw, limit=limit)
 
 
 def _inertia_cdm_rp_to_cm_aero(I_cdm_obj: Any, mass_kg: float, z_cm_rp: float) -> np.ndarray:
@@ -154,25 +171,13 @@ def extract_rocketpy_params(
 
     alt_grid = np.linspace(env_alt_min, env_alt_max, N_ENV)
     env_inv_dalt = float(N_ENV - 1) / (env_alt_max - env_alt_min)
-    env_T_tab = _repair_nonfinite_or_spike(
-        np.array([_eval_func_clamped(environment.temperature, h) for h in alt_grid], dtype=np.float64)
-    )
-    env_P_tab = _repair_nonfinite_or_spike(
-        np.array([_eval_func_clamped(environment.pressure, h) for h in alt_grid], dtype=np.float64)
-    )
-    env_rho_tab = _repair_nonfinite_or_spike(
-        np.array([_eval_func_clamped(environment.density, h) for h in alt_grid], dtype=np.float64)
-    )
-    env_a_tab = _repair_nonfinite_or_spike(
-        np.array([_eval_func_clamped(environment.speed_of_sound, h) for h in alt_grid], dtype=np.float64)
-    )
+    env_T_tab = _sample_1d_clamped(environment.temperature, alt_grid)
+    env_P_tab = _sample_1d_clamped(environment.pressure, alt_grid)
+    env_rho_tab = _sample_1d_clamped(environment.density, alt_grid)
+    env_a_tab = _sample_1d_clamped(environment.speed_of_sound, alt_grid)
     # RocketPy wind_velocity_x is eastward (+E), wind_velocity_y is northward (+N)
-    env_we_tab = _repair_nonfinite_or_spike(
-        np.array([_eval_func_clamped(environment.wind_velocity_x, h) for h in alt_grid], dtype=np.float64)
-    )
-    env_wn_tab = _repair_nonfinite_or_spike(
-        np.array([_eval_func_clamped(environment.wind_velocity_y, h) for h in alt_grid], dtype=np.float64)
-    )
+    env_we_tab = _sample_1d_clamped(environment.wind_velocity_x, alt_grid)
+    env_wn_tab = _sample_1d_clamped(environment.wind_velocity_y, alt_grid)
 
     # 2. Motor & time-varying mass, CM, and CM-referenced inertia
     motor = rocket.motor
@@ -228,14 +233,8 @@ def extract_rocketpy_params(
     # 3. Axial drag & Barrowman aerodynamic surfaces (32 Mach knots)
     mach_grid = np.linspace(0.0, float(mach_max), N_MACH)
     aero_inv_dmach = float(N_MACH - 1) / float(mach_max)
-    cd_on_tab = _repair_nonfinite_or_spike(
-        np.array([_eval_func_clamped(rocket.power_on_drag, m) for m in mach_grid], dtype=np.float64),
-        limit=100.0,
-    )
-    cd_off_tab = _repair_nonfinite_or_spike(
-        np.array([_eval_func_clamped(rocket.power_off_drag, m) for m in mach_grid], dtype=np.float64),
-        limit=100.0,
-    )
+    cd_on_tab = _sample_1d_clamped(rocket.power_on_drag, mach_grid, limit=100.0)
+    cd_off_tab = _sample_1d_clamped(rocket.power_off_drag, mach_grid, limit=100.0)
 
     params: dict[str, float | np.ndarray] = {
         "use_spherical_earth": 1.0 if use_spherical_earth else 0.0,
@@ -341,15 +340,7 @@ def extract_rocketpy_params(
     params["surf_L"] = surf_L
 
     # Always initialize the 7 input slots to 0.0 (Rumoca c-ode defaults input Real to NaN)
-    for inp_name in (
-        "motor_on",
-        "F_aero_ext_bx",
-        "F_aero_ext_by",
-        "F_aero_ext_bz",
-        "M_aero_ext_bx",
-        "M_aero_ext_by",
-        "M_aero_ext_bz",
-    ):
+    for inp_name in INPUT_SLOT_NAMES:
         params[inp_name] = 0.0
 
     effective_1rl_m = _compute_effective_1rl(rocket, rail_length)

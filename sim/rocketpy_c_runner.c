@@ -690,13 +690,13 @@ int rocketpy_c_max_threads(void)
 #endif
 }
 
-int rocketpy_c_run_ascent(
+static int run_ascent_with_slots(
     const double *p_base,
     const RocketPyAscentConfig *cfg,
+    const Slots *s,
     RocketPyAscentSummary *out)
 {
     memset(out, 0, sizeof(*out));
-    Slots s = lookup_slots();
 
     double p_work[P_LEN];
     double y_buf[Y_LEN];
@@ -717,7 +717,7 @@ int rocketpy_c_run_ascent(
     double s_cur = 0.0;
     double v_cur = 0.0;
     double x_cur[N_STATE];
-    zero_ext_wrench(p_work, &s);
+    zero_ext_wrench(p_work, s);
 
     if (cfg->effective_1rl_m > 0.0) {
         const double dt_rail = 0.002;
@@ -732,19 +732,19 @@ int rocketpy_c_run_ascent(
                 double sk = (k == 0) ? s_cur : (s_cur + s_offs[k] * v_st[k - 1]);
                 double vk = (k == 0) ? v_cur : fmax(0.0, v_cur + s_offs[k] * a_st[k - 1]);
                 v_st[k] = vk;
-                p_work[s.p_motor_on] = (tk < cfg->burn_end_s) ? 1.0 : 0.0;
+                p_work[s->p_motor_on] = (tk < cfg->burn_end_s) ? 1.0 : 0.0;
                 double xr[N_STATE];
                 rail_state_from_sv(tk, sk, vk, r_pad, C_in0, C_nb0, xr);
                 memcpy(y_buf, xr, sizeof(double) * N_STATE);
                 RocketSim_Plant_RocketPyPlant6DOF_refresh_algebraics(tk, y_buf, p_work);
-                double m_cur = fmax(y_buf[s.y_mass], 1.0e-6);
-                double ft = y_buf[s.y_F_thrust];
-                double fd = y_buf[s.y_F_drag_nat];
+                double m_cur = fmax(y_buf[s->y_mass], 1.0e-6);
+                double ft = y_buf[s->y_F_thrust];
+                double fd = y_buf[s->y_F_drag_nat];
                 double C_ib[3][3];
                 quat_to_dcm(&xr[6], C_ib);
-                double g_axial = -(y_buf[s.y_g_eci] * C_ib[0][0]
-                    + y_buf[s.y_g_eci + 1] * C_ib[1][0]
-                    + y_buf[s.y_g_eci + 2] * C_ib[2][0]);
+                double g_axial = -(y_buf[s->y_g_eci] * C_ib[0][0]
+                    + y_buf[s->y_g_eci + 1] * C_ib[1][0]
+                    + y_buf[s->y_g_eci + 2] * C_ib[2][0]);
                 double a_raw = (ft + fd) / m_cur - g_axial;
                 a_st[k] = (vk <= 0.0 && a_raw <= 0.0) ? 0.0 : a_raw;
                 if (u_nose_up * a_st[k] > out->max_az_m_s2) {
@@ -779,7 +779,7 @@ int rocketpy_c_run_ascent(
         double t_seg_end = fmin(cfg->burn_end_s, cfg->max_time_s);
         rc = integrate_segment(
             &t_cur, x_cur, t_seg_end, t_cur + 0.1, 1.0, h_max_seg1,
-            p_work, y_buf, &s, cfg, out, &reached_apogee);
+            p_work, y_buf, s, cfg, out, &reached_apogee);
         if (rc != 0) {
             out->status = rc;
             out->solve_wall_s = now_monotonic_s() - t0;
@@ -795,7 +795,7 @@ int rocketpy_c_run_ascent(
         if (tk >= cfg->max_time_s) break;
         rc = integrate_segment(
             &t_cur, x_cur, tk, t_coast_start + 0.05, 0.0, cfg->max_step_s,
-            p_work, y_buf, &s, cfg, out, &reached_apogee);
+            p_work, y_buf, s, cfg, out, &reached_apogee);
         if (rc != 0) {
             out->status = rc;
             out->solve_wall_s = now_monotonic_s() - t0;
@@ -805,7 +805,7 @@ int rocketpy_c_run_ascent(
     if (!reached_apogee && t_cur < cfg->max_time_s - 1.0e-12) {
         rc = integrate_segment(
             &t_cur, x_cur, cfg->max_time_s, t_coast_start + 0.05, 0.0, cfg->max_step_s,
-            p_work, y_buf, &s, cfg, out, &reached_apogee);
+            p_work, y_buf, s, cfg, out, &reached_apogee);
         if (rc != 0) {
             out->status = rc;
             out->solve_wall_s = now_monotonic_s() - t0;
@@ -814,15 +814,16 @@ int rocketpy_c_run_ascent(
     }
 
     /* Final state / apogee summary */
-    p_work[s.p_motor_on] = (t_cur < cfg->burn_end_s) ? 1.0 : 0.0;
+    zero_ext_wrench(p_work, s);
+    p_work[s->p_motor_on] = (t_cur < cfg->burn_end_s) ? 1.0 : 0.0;
     memcpy(y_buf, x_cur, sizeof(double) * N_STATE);
     RocketSim_Plant_RocketPyPlant6DOF_refresh_algebraics(t_cur, y_buf, p_work);
 
-    out->apogee_msl_m = y_buf[s.y_alt];
-    out->apogee_agl_m = y_buf[s.y_alt] - cfg->elevation_m;
+    out->apogee_msl_m = y_buf[s->y_alt];
+    out->apogee_agl_m = y_buf[s->y_alt] - cfg->elevation_m;
     out->apogee_time_s = t_cur;
-    out->apogee_lat_deg = y_buf[s.y_lat];
-    out->apogee_lon_deg = y_buf[s.y_lon];
+    out->apogee_lat_deg = y_buf[s->y_lat];
+    out->apogee_lon_deg = y_buf[s->y_lon];
     out->reached_apogee = reached_apogee;
 
     double r_apo[3];
@@ -841,6 +842,15 @@ int rocketpy_c_run_ascent(
     return 0;
 }
 
+int rocketpy_c_run_ascent(
+    const double *p_base,
+    const RocketPyAscentConfig *cfg,
+    RocketPyAscentSummary *out)
+{
+    const Slots s = lookup_slots();
+    return run_ascent_with_slots(p_base, cfg, &s, out);
+}
+
 double rocketpy_c_run_monte_carlo(
     int n_sims,
     const double *p_batch,
@@ -848,21 +858,22 @@ double rocketpy_c_run_monte_carlo(
     int n_threads,
     RocketPyAscentSummary *summaries)
 {
+    const Slots s = lookup_slots();
     double t0 = now_monotonic_s();
     if (n_threads == 1) {
         for (int i = 0; i < n_sims; ++i) {
-            rocketpy_c_run_ascent(&p_batch[(size_t)i * (size_t)P_LEN], &cfgs[i], &summaries[i]);
+            run_ascent_with_slots(&p_batch[(size_t)i * (size_t)P_LEN], &cfgs[i], &s, &summaries[i]);
         }
     } else {
 #ifdef _OPENMP
         int nt = (n_threads > 0) ? n_threads : omp_get_max_threads();
         #pragma omp parallel for schedule(dynamic, 4) num_threads(nt)
         for (int i = 0; i < n_sims; ++i) {
-            rocketpy_c_run_ascent(&p_batch[(size_t)i * (size_t)P_LEN], &cfgs[i], &summaries[i]);
+            run_ascent_with_slots(&p_batch[(size_t)i * (size_t)P_LEN], &cfgs[i], &s, &summaries[i]);
         }
 #else
         for (int i = 0; i < n_sims; ++i) {
-            rocketpy_c_run_ascent(&p_batch[(size_t)i * (size_t)P_LEN], &cfgs[i], &summaries[i]);
+            run_ascent_with_slots(&p_batch[(size_t)i * (size_t)P_LEN], &cfgs[i], &s, &summaries[i]);
         }
 #endif
     }

@@ -810,8 +810,8 @@ def build_site(
                     ("t_apo Sim / Meas [s]", True),
                     ("Err [s]", True),
                     ("z_AGL RMSE [m]", True),
-                    ("Solve [ms]", True),
-                    ("RTF", True),
+                    ("Py Solve [ms]", True),
+                    ("Py RTF", True),
                 ],
                 t1_rows,
             )
