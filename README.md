@@ -9,7 +9,7 @@ Minimal-state 6-DoF rocket & spacecraft simulator written in Modelica for [Rumoc
 - **CI-generated Validation & Benchmarks:** All accuracy tables, SimuPy-Flight-style plots (37 cases), NESC run times, HIL/JAX benchmarks, RocketPy real-flight comparisons, and ascent-to-orbit diagnostics are published automatically on **[GitHub Pages](https://zuorenchen.github.io/rumoca-6dof-rocket-check-case/)**.
 - **Atmospheric & Orbital Fidelity:** Shared ECI/WGS-84/J2 rigid-body base models covering spherical Earth, `1/r²`, rotational damping, steady/shear wind, IAU-76/80/82 Earth orientation, GEM-T1 `4×4`/`8×8` harmonics, Sun/Moon 3rd-body ephemeris, Jacchia 1970 / NASA CR-179359 MET thermosphere, and gravity-gradient torque.
 - **Realtime HIL & ML/RL Ready:** Native C99 `c-ode` shared libraries and loop-free JAX `vmap + jit` (`float64`) rollouts compiled from the same Modelica source.
-- **Differentiable (AD Jacobians):** Exact **CasADi symbolic** (`∂f/∂x`, `∂f/∂u`) and **JAX forward-mode** (`jax.jit(jax.jacfwd(...))`) Jacobians verified finite across `RocketPlant6DOF`, `OrbitalSpacecraft6DOF`, and `RocketPyPlant6DOF`, with zero algebraic loops across `c-ode`, `casadi-ode`, `jax-ode`, and `rust-fixed-ode`.
+- **Differentiable (AD Jacobians):** Exact **CasADi symbolic** (`∂f/∂x`, `∂f/∂u`) and **JAX forward-mode** (`jax.jit(jax.jacfwd(...))`) Jacobians verified finite across `RocketPlant6DOF`, `OrbitalSpacecraft6DOF`, `RocketPyPlant6DOF`, and `StrapdownINS`, with zero algebraic loops across `c-ode`, `casadi-ode`, `jax-ode`, and `rust-fixed-ode`.
 
 ---
 
@@ -17,7 +17,7 @@ Minimal-state 6-DoF rocket & spacecraft simulator written in Modelica for [Rumoc
 
 Live tables, runtime metrics, and plots are generated directly from CI simulation outputs and published to:
 
-- **[https://zuorenchen.github.io/rumoca-6dof-rocket-check-case/](https://zuorenchen.github.io/rumoca-6dof-rocket-check-case/)** — All 37 NESC cases (with velocity, position, attitude, rate, density, and runtime metrics), Case 17 event timing & channel errors, all 422 SimuPy-Flight-style comparison plots, C99 HIL / JAX benchmarks, 4 RocketPy real-flight ascents (including Camões GNSS & AirBrakes), and 8 h ascent-to-orbit verification.
+- **[https://zuorenchen.github.io/rumoca-6dof-rocket-check-case/](https://zuorenchen.github.io/rumoca-6dof-rocket-check-case/)** — All 37 NESC cases (with velocity, position, attitude, rate, density, and runtime metrics), Case 17 event timing & channel errors, all 422 SimuPy-Flight-style comparison plots, C99 HIL / JAX benchmarks, 4 RocketPy real-flight ascents (including Camões GNSS & AirBrakes), and 8 h ascent-to-orbit verification (open-loop and closed-loop TVC GNC with MEKF/UKF navigation).
 - **[docs/nesc_errata.md](docs/nesc_errata.md)** — Complete 16-item catalog of NASA NESC documentation mistakes, mismatches, and archive defects.
 
 To build the exact same static site locally into `build/site/index.html`, run `make pages` after running the simulation scripts.
@@ -44,6 +44,8 @@ modelica/RocketSim/
     Aero.mo                       1-D clamped lookup tables (twostage_aero.dml) + smooth surrogate mode
     Table1D.mo                    AD-safe clamped 1-D uniform-grid lookup tables (32 / 64 / 128 knots)
     BarrowmanAero.mo              Parameterized Mach drag + multi-surface Barrowman lifting/fin aerodynamics
+  Navigation/
+    StrapdownINS.mo               16-state IMU-origin strapdown INS + GNSS lever-arm observation model
   Plant/
     CoreRigidBody6DOF.mo          Shared 13-state rigid-body EOM with full symmetric 3×3 inertia
     RigidBodyBase6DOF.mo          Shared atmospheric base (WGS-84/sphere, J2/1/r², US76, wind shear)
@@ -64,8 +66,10 @@ python/
   ic_builder.py                   Converts geodetic/NED/LVLH ICs (incl. 2-3-1) to J2000 ECI SI state
   c_plant_wrapper.py              ctypes wrapper with dynamic y_slot/p_slot lookup
   controller.py                   Python mirror of external zero-delay staging controller + CM handoff
+  gnc_hardware.py                 5 Hz / ±15° TVC actuator, LN-200S IMU, and TR-2S LEO GPS sensor models
+  gnc_controller.py               Rumoca-driven MEKF/UKF navigation, S1/PEG+GEMS guidance, TVC pointing control
   run_sim.py                      Runs Atmos 01–10, 17, and Orbit 02–11 via DOP853 (exact pulse segments)
-  run_ascent_to_orbit.py          Extends Atmos 17 rocket to 8 h orbital flight + JSON metrics & plot
+  run_ascent_to_orbit.py          8 h ascent-to-orbit runner (open-loop & closed-loop TVC GNC w/ MEKF/UKF)
   compare.py                      Computes residuals vs NESC datasets, writes nesc_metrics.json & plots
   simupy_plots.py                 Generates SimuPy-Flight-style plots + manifest.json (nesc_testcase_helper.py)
   benchmark.py                    C99 HIL latency/RTF and JAX vmap+jit benchmarks + JSON metrics
@@ -96,7 +100,7 @@ tests/                            Unit, codegen/AD, plotting, RocketPy, site lin
 | `m` | 1 | Yes | — | Active total vehicle mass `[kg]` (`314→134 t`, jump `99 t`, `99→19 t`) |
 | **Total** | | **14** | **13** | Index-0 explicit ODE, 0 algebraic loops |
 
-Control inputs: `RocketPlant6DOF` (`N_U = 9` scalarized: staging flags + `F_ctrl_b`, `M_ctrl_b`); `OrbitalSpacecraft6DOF` (`N_U = 6` scalarized: `F_ctrl_b`, `M_ctrl_b`); `RocketPyPlant6DOF` (`N_U = 7` scalarized: `motor_on` + `F_aero_ext_b`, `M_aero_ext_b`).
+Control inputs: `RocketPlant6DOF` (`N_U = 9` scalarized: staging flags + `F_ctrl_b`, `M_ctrl_b`); `OrbitalSpacecraft6DOF` (`N_U = 6` scalarized: `F_ctrl_b`, `M_ctrl_b`); `RocketPyPlant6DOF` (`N_U = 7` scalarized: `motor_on` + `F_aero_ext_b`, `M_aero_ext_b`). For closed-loop navigation, `StrapdownINS` adds a 16-state IMU-origin model (`r_imu_eci[3]`, `v_imu_eci[3]`, `q_ib[4]`, `b_g[3]`, `b_a[3]`) with `N_U = 6` IMU inputs (`f_imu_b[3]`, `omega_imu_b[3]`) and fixed GPS lever-arm outputs.
 
 See [docs/chapter1_study.md](docs/chapter1_study.md) for why explicit quaternion EOMs are used instead of `Modelica.Mechanics.MultiBody` in Rumoca 0.11.1, and for the analytical proof of jet damping (`k_jet = 0.5`).
 
@@ -104,13 +108,14 @@ See [docs/chapter1_study.md](docs/chapter1_study.md) for why explicit quaternion
 
 ## Automatic Differentiation (AD) & Jacobians
 
-All three controlled plants export explicit, loop-free RHS functions `rhs(t, x, u, p)` supporting exact **CasADi symbolic** and **JAX forward-mode** AD Jacobians (`∂f/∂x`, `∂f/∂u`) for EKF/UKF estimation, trajectory optimization, and NMPC:
+All three controlled plants and the `StrapdownINS` navigation model export explicit, loop-free RHS functions `rhs(t, x, u, p)` supporting exact **CasADi symbolic** and **JAX forward-mode** AD Jacobians (`∂f/∂x`, `∂f/∂u`) for EKF/UKF estimation, trajectory optimization, and NMPC:
 
-| Plant | Generated Modules | State Jacobian `Jx` | Input Jacobian `Ju` | Verified Conditions |
+| Plant / Model | Generated Modules | State Jacobian `Jx` | Input Jacobian `Ju` | Verified Conditions |
 |---|---|---:|---:|---|
 | `RocketPlant6DOF` | `build/casadi/RocketPlant6DOF_casadi.py`<br>`build/jax/RocketPlant6DOF_jax.py` | `14×14` | `14×9` | Exact lookup tables (`use_smooth_aero = 0.0`) & C∞ smooth surrogate (`1.0`); nonzero wrench sensitivities; `jax.jit(jax.vmap(...))` in `float64` |
 | `OrbitalSpacecraft6DOF` | `build/casadi/OrbitalSpacecraft6DOF_casadi.py`<br>`build/jax/OrbitalSpacecraft6DOF_jax.py` | `13×13` | `13×6` | GEM-T1 `8×8`, Sun/Moon 3rd-body, MET thermosphere, gravity-gradient torque; `jax.jit(jax.vmap(...))` in `float64` |
 | `RocketPyPlant6DOF` | `build/casadi/RocketPyPlant6DOF_casadi.py`<br>`build/jax/RocketPyPlant6DOF_jax.py` | `13×13` | `13×7` | Tabulated motor/env/Barrowman surfaces & additive external aero wrench (`F_aero_ext_b`, `M_aero_ext_b`); `jax.jit(jax.vmap(...))` in `float64` |
+| `StrapdownINS` | `build/casadi/StrapdownINS_casadi.py`<br>`build/jax/StrapdownINS_jax.py` | `Φ_15` (`15×15`) | `Γ_15` (`15×6`) | Discrete error-state MEKF Jacobians (`Φ_15`, `Γ_15`, `H_6x15`) compiled to `build/libins_mekf_jac.so` and verified against CasADi AD and finite differences |
 
 ```python
 import casadi as ca
