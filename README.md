@@ -2,6 +2,7 @@
 
 [![6-DoF CI Pipeline](https://github.com/zuorenchen/rumoca-6dof-rocket-check-case/actions/workflows/ci.yml/badge.svg)](https://github.com/zuorenchen/rumoca-6dof-rocket-check-case/actions/workflows/ci.yml)
 [![Validation Report (GitHub Pages)](https://img.shields.io/badge/validation%20report-GitHub%20Pages-blue)](https://zuorenchen.github.io/rumoca-6dof-rocket-check-case/)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/zuorenchen/rumoca-6dof-rocket-check-case/blob/main/notebooks/colab_gpu_benchmark.ipynb)
 
 Minimal-state 6-DoF rocket & spacecraft simulator written in Modelica for [Rumoca](https://rumoca.cognipilot.org/) (`0.11.1`), paired with external zero-delay staging control in C99 and Python, validated against **37 NASA NESC 2015 Six-Degree-of-Freedom Flight Simulation Check-cases** (`Atmos 01–10`, `Atmos 17`, and all **26 orbital scenarios `Orbit 02–11`**; F-16 cases excluded) plus **4 real-flight RocketPy ascents**.
 
@@ -76,6 +77,7 @@ rocketpy_bridge/
   validate_examples.py            Real-flight telemetry validation, rocketpy_metrics.json & plots
 docs/chapter1_study.md            NESC assumptions, jet-damping proof, discrepancy fixes, MultiBody trade-off
 docs/nesc_errata.md               Complete 16-item catalog of NESC doc mistakes, mismatches, and archive defects
+notebooks/colab_gpu_benchmark.ipynb  Google Colab GPU benchmark (JAX vmap+jit RK4 rollouts & batched AD Jacobians)
 third_party/simupy_flight/        Unmodified NASA nesc_testcase_helper.py + NOSA-1.3 LICENSE & NOTICE.md
 tests/                            Unit, codegen/AD, plotting, RocketPy, site link-check & 37-case pytest suite
 ```
