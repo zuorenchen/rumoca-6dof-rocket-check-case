@@ -1,4 +1,5 @@
 #include "staging_controller.h"
+#include "gnc_params.h"
 
 void staging_controller_init(StagingController *ctrl)
 {
@@ -6,11 +7,11 @@ void staging_controller_init(StagingController *ctrl)
     ctrl->t_bo1 = -1.0;
     ctrl->t_stage = -1.0;
     ctrl->t_bo2 = -1.0;
-    ctrl->coast_duration_s = 96.79;
-    ctrl->s1_empty_mass_kg = 134000.0;
-    ctrl->s2_full_mass_kg  = 99000.0;
-    ctrl->s2_empty_mass_kg = 19000.0;
-    ctrl->delta_xcg_stage_m = 9.421642 - 4.797980; /* 4.623662 m forward along +x_b */
+    ctrl->coast_duration_s = GNC_COAST_DURATION_S;
+    ctrl->s1_empty_mass_kg = GNC_S1_M_EMPTY;
+    ctrl->s2_full_mass_kg  = GNC_S2_M_FULL;
+    ctrl->s2_empty_mass_kg = GNC_S2_M_EMPTY;
+    ctrl->delta_xcg_stage_m = GNC_DELTA_XCG_STAGE_M; /* forward along +x_b */
 }
 
 ControlCmd staging_controller_cmd(const StagingController *ctrl)

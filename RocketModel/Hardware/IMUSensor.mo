@@ -1,20 +1,21 @@
 within RocketModel.Hardware;
 model IMUSensor "Toggleable strapdown IMU truth model with lever-arm kinematics, Gauss-Markov biases, calibration matrix, and saturation"
   import Constants = RocketModel.Constants;
+  import VehicleNESC = RocketModel.Generated.VehicleNESC;
 
   // Toggle & mounting/error parameters (defaults = Northrop Grumman LN-200S space-grade FOG IMU)
   // NOTE: Blend with `enabled` arithmetically so Rumoca 0.11.1 keeps runtime p[] slot.
   parameter Real enabled = 1.0 "1 = full lever-arm + error/bias/sat model, 0 = ideal CM-origin noiseless IMU";
-  parameter Real pos_vrs_m[3] = {1.5, 0.0, 0.0} "IMU position in VRS {x_aft, y_right, z_down} [m]";
+  parameter Real pos_vrs_m[3] = VehicleNESC.imu_pos_vrs_m "IMU position in VRS {x_aft, y_right, z_down} [m]";
   parameter Real C_sb[3, 3] = [1.0, 0.0, 0.0; 0.0, 1.0, 0.0; 0.0, 0.0, 1.0] "Mounting DCM body -> sensor";
   parameter Real M_a[3, 3] = [1.0, 0.0, 0.0; 0.0, 1.0, 0.0; 0.0, 0.0, 1.0] "Accelerometer scale-factor/misalignment matrix";
   parameter Real M_g[3, 3] = [1.0, 0.0, 0.0; 0.0, 1.0, 0.0; 0.0, 0.0, 1.0] "Gyroscope scale-factor/misalignment matrix";
   parameter Real b_a_turnon[3] = {0.0, 0.0, 0.0} "Turn-on accelerometer bias in sensor frame [m/s^2]";
   parameter Real b_g_turnon[3] = {0.0, 0.0, 0.0} "Turn-on gyro bias in sensor frame [rad/s]";
-  parameter Real accel_bias_tau_s = 3600.0 "Accelerometer bias Gauss-Markov correlation time [s]";
-  parameter Real gyro_bias_tau_s = 3600.0 "Gyro bias Gauss-Markov correlation time [s]";
-  parameter Real accel_range_mps2 = 40.0 * Constants.g0_us76 "Accelerometer saturation limit [m/s^2]";
-  parameter Real gyro_range_rad_s = 1000.0 * Constants.deg2rad "Gyro saturation limit [rad/s]";
+  parameter Real accel_bias_tau_s = VehicleNESC.imu_accel_bias_tau_s "Accelerometer bias Gauss-Markov correlation time [s]";
+  parameter Real gyro_bias_tau_s = VehicleNESC.imu_gyro_bias_tau_s "Gyro bias Gauss-Markov correlation time [s]";
+  parameter Real accel_range_mps2 = VehicleNESC.imu_accel_range_g * Constants.g0_us76 "Accelerometer saturation limit [m/s^2]";
+  parameter Real gyro_range_rad_s = VehicleNESC.imu_gyro_range_deg_s * Constants.deg2rad "Gyro saturation limit [rad/s]";
   parameter Real b_a_drift_start[3] = {0.0, 0.0, 0.0} "Initial drifting accel bias [m/s^2]";
   parameter Real b_g_drift_start[3] = {0.0, 0.0, 0.0} "Initial drifting gyro bias [rad/s]";
 

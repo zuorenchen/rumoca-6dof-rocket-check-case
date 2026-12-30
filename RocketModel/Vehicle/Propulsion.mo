@@ -1,11 +1,12 @@
 within RocketModel.Vehicle;
 package Propulsion "Ideal constant-thrust propulsion model from twostage_prop.dml"
   import Constants = RocketModel.Constants;
+  import VehicleNESC = RocketModel.Generated.VehicleNESC;
 
-  constant Real thrust_s1 = 17000000.0 "Stage 1 thrust [N]";
-  constant Real isp_s1 = 360.0 "Stage 1 specific impulse [s]";
-  constant Real thrust_s2 = 5000000.0 "Stage 2 thrust [N]";
-  constant Real isp_s2 = 390.0 "Stage 2 specific impulse [s]";
+  constant Real thrust_s1 = VehicleNESC.s1_thrust_n "Stage 1 thrust [N]";
+  constant Real isp_s1 = VehicleNESC.s1_isp_s "Stage 1 specific impulse [s]";
+  constant Real thrust_s2 = VehicleNESC.s2_thrust_n "Stage 2 thrust [N]";
+  constant Real isp_s2 = VehicleNESC.s2_isp_s "Stage 2 specific impulse [s]";
 
   constant Real mdot_s1 = thrust_s1 / (isp_s1 * Constants.g0_prop) "Stage 1 propellant flow rate [kg/s]";
   constant Real mdot_s2 = thrust_s2 / (isp_s2 * Constants.g0_prop) "Stage 2 propellant flow rate [kg/s]";

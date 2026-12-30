@@ -1,15 +1,16 @@
 within RocketModel.Hardware;
 model TVCActuator "Toggleable two-axis gimbaled-nozzle TVC actuator with 1st-order LPF and cone saturation"
   import Constants = RocketModel.Constants;
+  import VehicleNESC = RocketModel.Generated.VehicleNESC;
 
   // Toggleable actuator parameters (defaults: 5 Hz 1st-order LPF, +/-15 deg cone clamp)
   // NOTE: Blend with `enabled`/`cone_clamp` arithmetically so Rumoca 0.11.1 keeps runtime p[] slots.
   parameter Real enabled = 1.0 "1 = TVC actuator enabled, 0 = disabled (zero wrench)";
-  parameter Real cutoff_hz = 5.0 "1st-order LPF corner frequency [Hz]";
-  parameter Real max_gimbal_deg = 15.0 "Maximum gimbal deflection angle [deg]";
-  parameter Real cone_clamp = 1.0 "1 = circular cone saturation, 0 = per-axis box clamp";
-  parameter Real x_noz_s1 = 35.0 "Stage 1 nozzle hinge station aft of nose [m] (VRS)";
-  parameter Real x_noz_s2 = 10.0 "Stage 2 nozzle hinge station aft of nose [m] (VRS)";
+  parameter Real cutoff_hz = VehicleNESC.tvc_cutoff_hz "1st-order LPF corner frequency [Hz]";
+  parameter Real max_gimbal_deg = VehicleNESC.tvc_max_gimbal_deg "Maximum gimbal deflection angle [deg]";
+  parameter Real cone_clamp = VehicleNESC.tvc_cone_clamp "1 = circular cone saturation, 0 = per-axis box clamp";
+  parameter Real x_noz_s1 = VehicleNESC.s1_x_noz_vrs_m "Stage 1 nozzle hinge station aft of nose [m] (VRS)";
+  parameter Real x_noz_s2 = VehicleNESC.s2_x_noz_vrs_m "Stage 2 nozzle hinge station aft of nose [m] (VRS)";
   parameter Real delta_start[2] = {0.0, 0.0} "Initial gimbal angles {delta_y, delta_z} [rad]";
 
   // Driven by parent plant (not declared `input` so component flattening stays balanced in Rumoca)

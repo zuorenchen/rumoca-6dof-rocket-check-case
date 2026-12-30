@@ -6,17 +6,40 @@ import math
 
 import numpy as np
 
-RE_WGS84 = 6378137.0
-INV_F = 298.257223563
-F_WGS84 = 1.0 / INV_F
-E2 = F_WGS84 * (2.0 - F_WGS84)
-OMEGA_E = 7.292115e-5
-R_SPHERE = 6371007.1809
-MU_WGS84 = 3.986004418e14
-J2_WGS84 = 1.082629821313305e-3  # exact -sqrt(5) * C20_bar from Constants.mo
-FT2M = 0.3048
-LBF2N = 4.4482216152605
-SLUG2KG = LBF2N / FT2M
+from rocket_params import (
+    E2,
+    F_WGS84,
+    FT2M,
+    INV_F,
+    J2_WGS84,
+    LBF2N,
+    MU_WGS84,
+    OMEGA_E,
+    R_SPHERE,
+    RE_WGS84,
+    SLUG2KG,
+)
+
+__all__ = [
+    "E2",
+    "FT2M",
+    "F_WGS84",
+    "INV_F",
+    "J2_WGS84",
+    "LBF2N",
+    "MU_WGS84",
+    "OMEGA_E",
+    "RE_WGS84",
+    "R_SPHERE",
+    "SLUG2KG",
+    "build_eci_ic",
+    "build_orbital_ic",
+    "dcm_to_quat",
+    "euler321_to_dcm",
+    "lla_to_ecef",
+    "lvlh_to_eci_dcm",
+    "ned_to_eci_dcm",
+]
 
 
 def lla_to_ecef(lat_rad: float, lon_rad: float, alt_m: float, spherical_earth: bool = False) -> np.ndarray:

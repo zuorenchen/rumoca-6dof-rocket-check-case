@@ -11,18 +11,11 @@
 
 #include "RocketModel_Plant_RocketPlant6DOF_ode.h"
 #include "staging_controller.h"
+#include "common.h"
 
 #define N_STATE RUMOCA_ROCKETMODEL_PLANT_ROCKETPLANT6DOF_DERIVATIVE_LEN
 #define Y_LEN   RUMOCA_ROCKETMODEL_PLANT_ROCKETPLANT6DOF_Y_LEN
 #define P_LEN   RUMOCA_ROCKETMODEL_PLANT_ROCKETPLANT6DOF_P_LEN
-
-static const double PI = 3.14159265358979323846;
-static const double DEG2RAD = 3.14159265358979323846 / 180.0;
-static const double RE_WGS84 = 6378137.0;
-static const double OMEGA_E = 7.292115e-5;
-static const double FT2M = 0.3048;
-static const double LBF2N = 4.4482216152605;
-static const double SLUG2KG = 4.4482216152605 / 0.3048;
 
 typedef struct {
     int p_r_start, p_v_start, p_q_start, p_w_start, p_m_start;
@@ -85,55 +78,23 @@ static void apply_cmd(double *p, const Slots *s, const ControlCmd *cmd)
     p[s->p_Mz] = cmd->M_ctrl_b[2];
 }
 
-static void dcm_to_quat(const double C[3][3], double q[4])
-{
-    double tr = C[0][0] + C[1][1] + C[2][2];
-    if (tr > 0.0) {
-        double S = sqrt(tr + 1.0) * 2.0;
-        q[0] = 0.25 * S;
-        q[1] = (C[2][1] - C[1][2]) / S;
-        q[2] = (C[0][2] - C[2][0]) / S;
-        q[3] = (C[1][0] - C[0][1]) / S;
-    } else if (C[0][0] > C[1][1] && C[0][0] > C[2][2]) {
-        double S = sqrt(1.0 + C[0][0] - C[1][1] - C[2][2]) * 2.0;
-        q[0] = (C[2][1] - C[1][2]) / S;
-        q[1] = 0.25 * S;
-        q[2] = (C[0][1] + C[1][0]) / S;
-        q[3] = (C[0][2] + C[2][0]) / S;
-    } else if (C[1][1] > C[2][2]) {
-        double S = sqrt(1.0 + C[1][1] - C[0][0] - C[2][2]) * 2.0;
-        q[0] = (C[0][2] - C[2][0]) / S;
-        q[1] = (C[0][1] + C[1][0]) / S;
-        q[2] = 0.25 * S;
-        q[3] = (C[1][2] + C[2][1]) / S;
-    } else {
-        double S = sqrt(1.0 + C[2][2] - C[0][0] - C[1][1]) * 2.0;
-        q[0] = (C[1][0] - C[0][1]) / S;
-        q[1] = (C[0][2] + C[2][0]) / S;
-        q[2] = (C[1][2] + C[2][1]) / S;
-        q[3] = 0.25 * S;
-    }
-    double n = sqrt(q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]);
-    for (int i = 0; i < 4; ++i) q[i] /= n;
-}
-
 static void init_case17_state(double y[Y_LEN], double p[P_LEN], const Slots *s)
 {
     memset(y, 0, sizeof(double) * Y_LEN);
     memcpy(p, RocketModel_Plant_RocketPlant6DOF_default_p, sizeof(double) * P_LEN);
 
     /* Geodetic (0, 0, 0) -> ECI [re, 0, 0] */
-    double r0[3] = {RE_WGS84, 0.0, 0.0};
+    double r0[3] = {GNC_RE_WGS84, 0.0, 0.0};
     /* NED velocity [0, 0, -0.32808399 ft/s] = [0, 0, -0.1 m/s] -> ECI [0.1, omega_e*re, 0] */
-    double v0[3] = {0.32808399 * FT2M, OMEGA_E * RE_WGS84, 0.0};
-    /* C_in at (lat=0, lon=0): N=-z? No: N=(0,0,1), E=(0,1,0), D=(-1,0,0) */
+    double v0[3] = {0.32808399 * GNC_FT2M, GNC_OMEGA_E * GNC_RE_WGS84, 0.0};
+    /* C_in at (lat=0, lon=0): N=(0,0,1), E=(0,1,0), D=(-1,0,0) */
     double C_in[3][3] = {
         { 0.0, 0.0, -1.0},
         { 0.0, 1.0,  0.0},
         { 1.0, 0.0,  0.0}
     };
-    double pitch = 55.22 * DEG2RAD;
-    double yaw = 90.0 * DEG2RAD;
+    double pitch = 55.22 * GNC_DEG2RAD;
+    double yaw = 90.0 * GNC_DEG2RAD;
     double cp = cos(pitch), sp = sin(pitch);
     double cy = cos(yaw), sy = sin(yaw);
     /* C_nb = Rz(yaw) * Ry(pitch) * Rx(0) */
@@ -142,19 +103,16 @@ static void init_case17_state(double y[Y_LEN], double p[P_LEN], const Slots *s)
         { sy * cp,  cy,  sy * sp},
         {-sp,       0.0, cp     }
     };
-    double C_ib[3][3] = {{0}};
-    for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j)
-            for (int k = 0; k < 3; ++k)
-                C_ib[i][j] += C_in[i][k] * C_nb[k][j];
+    double C_ib[3][3];
+    sim_mat3_mul(C_in, C_nb, C_ib);
 
     double q0[4];
-    dcm_to_quat(C_ib, q0);
+    sim_dcm_to_quat(C_ib, q0);
     /* Zero rate wrt ECEF -> omega_b = C_ib^T * [0, 0, omega_e] */
     double w0[3] = {
-        C_ib[2][0] * OMEGA_E,
-        C_ib[2][1] * OMEGA_E,
-        C_ib[2][2] * OMEGA_E
+        C_ib[2][0] * GNC_OMEGA_E,
+        C_ib[2][1] * GNC_OMEGA_E,
+        C_ib[2][2] * GNC_OMEGA_E
     };
 
     for (int i = 0; i < 3; ++i) {
@@ -165,13 +123,12 @@ static void init_case17_state(double y[Y_LEN], double p[P_LEN], const Slots *s)
     for (int i = 0; i < 4; ++i) {
         y[6 + i] = q0[i]; p[s->p_q_start + i] = q0[i];
     }
-    y[13] = 314000.0;
-    p[s->p_m_start] = 314000.0;
-    p[s->p_k_jet] = 0.5;
+    y[13] = GNC_S1_M_FULL;
+    p[s->p_m_start] = GNC_S1_M_FULL;
+    p[s->p_k_jet] = GNC_K_JET;
     p[s->p_qnorm] = 1.0;
     p[s->p_smooth] = 0.0;
     RocketModel_Plant_RocketPlant6DOF_init_params(p);
-    (void)PI;
 }
 
 static void rk4_step(double t, double h, const double y[Y_LEN], const double p[P_LEN], double y_out[Y_LEN])
@@ -237,10 +194,10 @@ static void write_csv_header(FILE *fp)
 static void write_csv_row(FILE *fp, double t, double y[Y_LEN], const double p[P_LEN], const Slots *s)
 {
     RocketModel_Plant_RocketPlant6DOF_refresh_algebraics(t, y, p);
-    double r2d = 180.0 / PI;
-    double pa2psf = (FT2M * FT2M) / LBF2N;
-    double rho2sf = (FT2M * FT2M * FT2M) / SLUG2KG;
-    double nm2ftlb = 1.0 / (LBF2N * FT2M);
+    double r2d = GNC_RAD2DEG;
+    double pa2psf = (GNC_FT2M * GNC_FT2M) / GNC_LBF2N;
+    double rho2sf = (GNC_FT2M * GNC_FT2M * GNC_FT2M) / GNC_SLUG2KG;
+    double nm2ftlb = 1.0 / (GNC_LBF2N * GNC_FT2M);
     fprintf(fp,
         "%.6f,%.12e,%.12e,%.12e,%.12e,%.12e,%.12e,"
         "%.12e,%.12e,%.12e,%.12e,%.12e,%.12e,"
@@ -252,15 +209,15 @@ static void write_csv_row(FILE *fp, double t, double y[Y_LEN], const double p[P_
         "%.12e,%.12e,%.12e,"
         "%.12e,%.12e,%.12e\n",
         t,
-        y[0] / FT2M, y[1] / FT2M, y[2] / FT2M,
-        y[s->y_r_ecef] / FT2M, y[s->y_r_ecef + 1] / FT2M, y[s->y_r_ecef + 2] / FT2M,
-        y[3] / FT2M, y[4] / FT2M, y[5] / FT2M,
-        y[s->y_v_ned] / FT2M, y[s->y_v_ned + 1] / FT2M, y[s->y_v_ned + 2] / FT2M,
-        y[s->y_alt] / FT2M, y[s->y_lon], y[s->y_lat], y[s->y_g] / FT2M,
+        y[0] / GNC_FT2M, y[1] / GNC_FT2M, y[2] / GNC_FT2M,
+        y[s->y_r_ecef] / GNC_FT2M, y[s->y_r_ecef + 1] / GNC_FT2M, y[s->y_r_ecef + 2] / GNC_FT2M,
+        y[3] / GNC_FT2M, y[4] / GNC_FT2M, y[5] / GNC_FT2M,
+        y[s->y_v_ned] / GNC_FT2M, y[s->y_v_ned + 1] / GNC_FT2M, y[s->y_v_ned + 2] / GNC_FT2M,
+        y[s->y_alt] / GNC_FT2M, y[s->y_lon], y[s->y_lat], y[s->y_g] / GNC_FT2M,
         y[s->y_euler + 2], y[s->y_euler + 1], y[s->y_euler],
         y[10] * r2d, y[11] * r2d, y[12] * r2d,
-        y[s->y_a] / FT2M, y[s->y_rho] * rho2sf, y[s->y_P] * pa2psf, y[s->y_T] * 1.8,
-        y[s->y_Faero] / LBF2N, y[s->y_Faero + 1] / LBF2N, y[s->y_Faero + 2] / LBF2N,
+        y[s->y_a] / GNC_FT2M, y[s->y_rho] * rho2sf, y[s->y_P] * pa2psf, y[s->y_T] * 1.8,
+        y[s->y_Faero] / GNC_LBF2N, y[s->y_Faero + 1] / GNC_LBF2N, y[s->y_Faero + 2] / GNC_LBF2N,
         y[s->y_Maero] * nm2ftlb, y[s->y_Maero + 1] * nm2ftlb, y[s->y_Maero + 2] * nm2ftlb,
         y[s->y_mach], y[s->y_qbar] * pa2psf, y[13]);
 }
@@ -319,13 +276,6 @@ static double run_trajectory(double dt, FILE *csv_fp, StagingController *ctrl_ou
     return t;
 }
 
-static double now_sec(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec + 1e-9 * (double)ts.tv_nsec;
-}
-
 int main(int argc, char **argv)
 {
     const char *out_csv = (argc > 1) ? argv[1] : "results/case17_c.csv";
@@ -343,11 +293,11 @@ int main(int argc, char **argv)
     fclose(fp);
 
     /* Benchmark pure C trajectory without CSV I/O */
-    double t0 = now_sec();
+    double t0 = sim_now_monotonic_s();
     for (int i = 0; i < bench_runs; ++i) {
         run_trajectory(dt, NULL, NULL, NULL);
     }
-    double elapsed = now_sec() - t0;
+    double elapsed = sim_now_monotonic_s() - t0;
     double per_run_ms = (elapsed / (double)bench_runs) * 1000.0;
     double rtf = 200.0 / (elapsed / (double)bench_runs);
 
@@ -359,17 +309,17 @@ int main(int argc, char **argv)
     apply_cmd(p, &s, &cmd);
     const int n_rhs = 200000;
     double sink = 0.0;
-    double tr0 = now_sec();
+    double tr0 = sim_now_monotonic_s();
     for (int i = 0; i < n_rhs; ++i) {
         RocketModel_Plant_RocketPlant6DOF_derivative_rhs(10.0, y, p, out);
         sink += out[3];
     }
-    double tr_el = now_sec() - tr0;
+    double tr_el = sim_now_monotonic_s() - tr0;
     double ns_per_rhs = (tr_el / (double)n_rhs) * 1e9;
 
     printf("C runner finished: t_end=%.6f s (dt=%.4f s)\n", t_end, dt);
     printf("  Events: t_bo1=%.9f s, t_stage=%.9f s, t_bo2=%.9f s\n", ctrl.t_bo1, ctrl.t_stage, ctrl.t_bo2);
-    printf("  Final ECI [ft]: (%.6f, %.6f, %.6f)\n", y_end[0] / FT2M, y_end[1] / FT2M, y_end[2] / FT2M);
+    printf("  Final ECI [ft]: (%.6f, %.6f, %.6f)\n", y_end[0] / GNC_FT2M, y_end[1] / GNC_FT2M, y_end[2] / GNC_FT2M);
     printf("  Benchmark (%d runs, no I/O): %.4f ms / 200s flight (%.0fx realtime)\n", bench_runs, per_run_ms, rtf);
     printf("  Single RHS latency: %.1f ns/call (sink=%.3e)\n", ns_per_rhs, sink);
     return 0;

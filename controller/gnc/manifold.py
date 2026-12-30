@@ -10,7 +10,28 @@ from typing import Literal
 import casadi as ca
 import numpy as np
 
+from common.quat import cross3, quat_conj, quat_mul, quat_norm, quat_to_dcm, skew3
+
 NavFilterKind = Literal["mekf", "ukf"]
+
+__all__ = [
+    "GNCPhase",
+    "NavFilterKind",
+    "TVCCommand",
+    "boxminus",
+    "boxplus",
+    "ca_boxminus",
+    "ca_boxplus",
+    "ca_quat_mul",
+    "cross3",
+    "quat_conj",
+    "quat_mul",
+    "quat_norm",
+    "quat_to_dcm",
+    "skew3",
+    "so3_exp",
+    "so3_log",
+]
 
 
 class GNCPhase(IntEnum):
@@ -31,34 +52,6 @@ class TVCCommand:
     phase: GNCPhase = GNCPhase.S1_BURN
     u_thrust_eci: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0], dtype=np.float64))
     psi_gems_rad: float = 0.0
-
-
-def quat_mul(q1: np.ndarray, q2: np.ndarray) -> np.ndarray:
-    """Hamilton product of scalar-first quaternions [w, x, y, z]."""
-    w1, x1, y1, z1 = q1
-    w2, x2, y2, z2 = q2
-    return np.array(
-        [
-            w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
-            w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
-            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
-            w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
-        ],
-        dtype=np.float64,
-    )
-
-
-def quat_conj(q: np.ndarray) -> np.ndarray:
-    return np.array([q[0], -q[1], -q[2], -q[3]], dtype=np.float64)
-
-
-def quat_norm(q: np.ndarray) -> np.ndarray:
-    w, x, y, z = float(q[0]), float(q[1]), float(q[2]), float(q[3])
-    n = math.sqrt(w * w + x * x + y * y + z * z)
-    if n < 1e-15:
-        return np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
-    inv = -1.0 / n if w < 0.0 else 1.0 / n
-    return np.array([w * inv, x * inv, y * inv, z * inv], dtype=np.float64)
 
 
 def so3_exp(theta: np.ndarray) -> np.ndarray:

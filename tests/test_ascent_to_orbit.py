@@ -46,6 +46,7 @@ def test_tvc_actuator_lpf_cone_clamp_and_wrench() -> None:
     import numpy as np
 
     from controller.gnc.specs import S1_M_FULL, S1_THRUST_N
+    from rocket_params import RE_WGS84
     from sim.py.plant_wrapper import CPlant
 
     ap = CPlant.from_build("autonomous_rocket")
@@ -70,7 +71,7 @@ def test_tvc_actuator_lpf_cone_clamp_and_wrench() -> None:
         }
     )
     x = np.zeros(ap.n_state, dtype=np.float64)
-    x[0] = 6378137.0
+    x[0] = RE_WGS84
     x[6] = 1.0
     x[st_m] = S1_M_FULL
     dt = 0.005
@@ -88,7 +89,7 @@ def test_tvc_actuator_lpf_cone_clamp_and_wrench() -> None:
 
     # Circular 15 deg cone saturation clamp
     x_sat = np.zeros(ap.n_state, dtype=np.float64)
-    x_sat[0] = 6378137.0
+    x_sat[0] = RE_WGS84
     x_sat[6] = 1.0
     x_sat[st_m] = S1_M_FULL
     x_sat[st_tvc : st_tvc + 2] = np.radians([15.0, 15.0])
@@ -98,7 +99,7 @@ def test_tvc_actuator_lpf_cone_clamp_and_wrench() -> None:
     # Incremental wrench exact cosine loss & zero roll torque
     dy, dz = math.radians(6.0), math.radians(-4.0)
     x_w = np.zeros(ap.n_state, dtype=np.float64)
-    x_w[0] = 6378137.0
+    x_w[0] = RE_WGS84
     x_w[6] = 1.0
     x_w[st_m] = S1_M_FULL
     x_w[st_tvc : st_tvc + 2] = [dy, dz]
@@ -121,6 +122,7 @@ def test_sensor_lever_arm_and_staging_continuity() -> None:
 
     from controller import gnc as gc
     from controller.gnc import specs as sp
+    from rocket_params import RE_WGS84
     from sim.py.plant_wrapper import CPlant
 
     ap = CPlant.from_build("autonomous_rocket")
@@ -136,7 +138,7 @@ def test_sensor_lever_arm_and_staging_continuity() -> None:
     y_grm = ap.y_slot("gps_r_meas_eci")
     y_gvm = ap.y_slot("gps_v_meas_eci")
 
-    r_s1 = np.array([6378137.0, 120.0, -45.0])
+    r_s1 = np.array([RE_WGS84, 120.0, -45.0])
     v_s1 = np.array([50.0, 1200.0, 15.0])
     q = gc.so3_exp(np.array([0.05, -0.25, 0.15]))
     w = np.array([0.03, -0.04, 0.02])
@@ -218,10 +220,11 @@ def test_mekf_and_ukf_consistency_short_segment() -> None:
 
     from controller import gnc as gc
     from controller.gnc import specs as sp
+    from rocket_params import RE_WGS84
 
     backend = gc.RumocaINSBackend()
     x0 = np.array(
-        [6378137.0, 0.0, 0.0, 0.0, 465.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [RE_WGS84, 0.0, 0.0, 0.0, 465.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
         dtype=np.float64,
     )
     u = np.array([25.0, 0.5, -0.3, 0.01, -0.02, 0.005], dtype=np.float64)

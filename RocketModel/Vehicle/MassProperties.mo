@@ -1,26 +1,28 @@
 within RocketModel.Vehicle;
 package MassProperties "Linear stage-wise mass, inertia, and CM shift from twostage_inertia.dml"
+  import VehicleNESC = RocketModel.Generated.VehicleNESC;
+
   // Stage 1 endpoints (Izz = Iyy per twostage_inertia.dml)
-  constant Real s1_m_full = 314000.0;
-  constant Real s1_m_empty = 134000.0;
-  constant Real s1_ixx_full = 353250.0;
-  constant Real s1_ixx_empty = 150750.0;
-  constant Real s1_iyy_full = 33501637.473461;
-  constant Real s1_iyy_empty = 10886636.572139;
-  constant Real s1_xcg_full = 16.918790;
-  constant Real s1_xcg_empty = 9.421642;
-  constant Real s1_xmrc = 16.918790;
+  constant Real s1_m_full = VehicleNESC.s1_m_full;
+  constant Real s1_m_empty = VehicleNESC.s1_m_empty;
+  constant Real s1_ixx_full = VehicleNESC.s1_ixx_full;
+  constant Real s1_ixx_empty = VehicleNESC.s1_ixx_empty;
+  constant Real s1_iyy_full = VehicleNESC.s1_iyy_full;
+  constant Real s1_iyy_empty = VehicleNESC.s1_iyy_empty;
+  constant Real s1_xcg_full = VehicleNESC.s1_xcg_full;
+  constant Real s1_xcg_empty = VehicleNESC.s1_xcg_empty;
+  constant Real s1_xmrc = VehicleNESC.s1_xmrc;
 
   // Stage 2 endpoints (Izz = Iyy per twostage_inertia.dml)
-  constant Real s2_m_full = 99000.0;
-  constant Real s2_m_empty = 19000.0;
-  constant Real s2_ixx_full = 111375.0;
-  constant Real s2_ixx_empty = 21375.0;
-  constant Real s2_iyy_full = 941063.762626;
-  constant Real s2_iyy_empty = 212384.868421;
-  constant Real s2_xcg_full = 4.797980;
-  constant Real s2_xcg_empty = 3.947368;
-  constant Real s2_xmrc = 4.797980;
+  constant Real s2_m_full = VehicleNESC.s2_m_full;
+  constant Real s2_m_empty = VehicleNESC.s2_m_empty;
+  constant Real s2_ixx_full = VehicleNESC.s2_ixx_full;
+  constant Real s2_ixx_empty = VehicleNESC.s2_ixx_empty;
+  constant Real s2_iyy_full = VehicleNESC.s2_iyy_full;
+  constant Real s2_iyy_empty = VehicleNESC.s2_iyy_empty;
+  constant Real s2_xcg_full = VehicleNESC.s2_xcg_full;
+  constant Real s2_xcg_empty = VehicleNESC.s2_xcg_empty;
+  constant Real s2_xmrc = VehicleNESC.s2_xmrc;
 
   function inertiaDiag "Principal moments of inertia {Ixx, Iyy, Izz} [kg*m^2]"
     input Real m;

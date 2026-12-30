@@ -72,8 +72,8 @@ package ThermosphereMET "Marshall Engineering Thermosphere (Jacchia 1970 / NASA 
   protected
     Real f;
   algorithm
-    f := 1.0 + z_km / 6356.766;
-    g := 9.80665 / (f * f);
+    f := 1.0 + z_km / (Constants.r0_us76 * 1.0e-3);
+    g := Constants.g0_us76 / (f * f);
   end gravKm;
 
   function tempLower "MET temperature profile for 90 <= z <= 125 km [K]"

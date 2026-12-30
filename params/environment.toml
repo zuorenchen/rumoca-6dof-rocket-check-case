@@ -1,0 +1,19 @@
+# Single-source Earth environment and US Standard Atmosphere 1976 defaults.
+# Regenerate derived Modelica/C files with: python3 -m tools.gen_params
+
+[us76]
+r0_m = 6356766.0               # Effective Earth radius for geopotential altitude [m]
+r_universal = 8314.32          # Universal gas constant [J/(kmol*K)]
+molar_mass_air = 28.9644       # Dry air molar mass [kg/kmol]
+gamma_air = 1.4                # Ratio of specific heats [-]
+atmos_cutoff_m = 86000.0       # NESC density cutoff altitude [m]
+
+[earth_defaults]
+use_spherical_earth = 0.0      # 0 = WGS-84 ellipsoid, 1 = spherical Earth
+gravity_j2_scale = 1.0         # 1 = J2 gravity, 0 = inverse-square 1/r^2
+
+[wind_defaults]
+wind_n0_mps = 0.0              # Northward wind at MSL [m/s]
+wind_e0_mps = 0.0              # Eastward wind at MSL [m/s]
+wind_n_slope_s = 0.0           # Northward wind gradient with altitude [1/s]
+wind_e_slope_s = 0.0           # Eastward wind gradient with altitude [1/s]

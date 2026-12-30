@@ -13,17 +13,12 @@
 #endif
 
 #include "RocketModel_Plant_RocketPyPlant6DOF_ode.h"
+#include "common.h"
 #include "dopri5.h"
 
 #define N_STATE RUMOCA_ROCKETMODEL_PLANT_ROCKETPYPLANT6DOF_DERIVATIVE_LEN
 #define Y_LEN   RUMOCA_ROCKETMODEL_PLANT_ROCKETPYPLANT6DOF_Y_LEN
 #define P_LEN   RUMOCA_ROCKETMODEL_PLANT_ROCKETPYPLANT6DOF_P_LEN
-
-static const double DEG2RAD  = 3.14159265358979323846 / 180.0;
-static const double RE_WGS84 = 6378137.0;
-static const double INV_F    = 298.257223563;
-static const double OMEGA_E  = 7.292115e-5;
-static const double R_SPHERE = 6371007.1809;
 
 typedef struct {
     double lat_deg;
@@ -111,28 +106,16 @@ static Slots lookup_slots(void)
     return s;
 }
 
-static double now_monotonic_s(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec + 1.0e-9 * (double)ts.tv_nsec;
-}
-
-static void mat3_mul(const double A[3][3], const double B[3][3], double C[3][3])
-{
-    for (int i = 0; i < 3; ++i) {
-        for (int j = 0; j < 3; ++j) {
-            C[i][j] = A[i][0] * B[0][j] + A[i][1] * B[1][j] + A[i][2] * B[2][j];
-        }
-    }
-}
-
-static void cross3(const double a[3], const double b[3], double out[3])
-{
-    out[0] = a[1] * b[2] - a[2] * b[1];
-    out[1] = a[2] * b[0] - a[0] * b[2];
-    out[2] = a[0] * b[1] - a[1] * b[0];
-}
+#define now_monotonic_s sim_now_monotonic_s
+#define mat3_mul        sim_mat3_mul
+#define cross3          sim_cross3
+#define dcm_to_quat     sim_dcm_to_quat
+#define quat_to_dcm     sim_quat_to_dcm
+#define DEG2RAD         GNC_DEG2RAD
+#define RE_WGS84        GNC_RE_WGS84
+#define INV_F           GNC_INV_F
+#define OMEGA_E         GNC_OMEGA_E
+#define R_SPHERE        GNC_R_SPHERE
 
 static void lla_to_ecef(double lat_rad, double lon_rad, double alt_m, int spherical, double r_out[3])
 {
@@ -202,56 +185,6 @@ static void launch_attitude_c_nb(double inc_deg, double hdg_deg, double phi_rad,
     mat3_mul(tmp1, rz_phi, K_enu);
     mat3_mul(T_ne, K_enu, tmp2);
     mat3_mul(tmp2, P_rp, C_nb);
-}
-
-static void dcm_to_quat(const double C[3][3], double q[4])
-{
-    double tr = C[0][0] + C[1][1] + C[2][2];
-    if (tr > 0.0) {
-        double s = sqrt(tr + 1.0) * 2.0;
-        q[0] = 0.25 * s;
-        q[1] = (C[2][1] - C[1][2]) / s;
-        q[2] = (C[0][2] - C[2][0]) / s;
-        q[3] = (C[1][0] - C[0][1]) / s;
-    } else if (C[0][0] > C[1][1] && C[0][0] > C[2][2]) {
-        double s = sqrt(1.0 + C[0][0] - C[1][1] - C[2][2]) * 2.0;
-        q[0] = (C[2][1] - C[1][2]) / s;
-        q[1] = 0.25 * s;
-        q[2] = (C[0][1] + C[1][0]) / s;
-        q[3] = (C[0][2] + C[2][0]) / s;
-    } else if (C[1][1] > C[2][2]) {
-        double s = sqrt(1.0 + C[1][1] - C[0][0] - C[2][2]) * 2.0;
-        q[0] = (C[0][2] - C[2][0]) / s;
-        q[1] = (C[0][1] + C[1][0]) / s;
-        q[2] = 0.25 * s;
-        q[3] = (C[1][2] + C[2][1]) / s;
-    } else {
-        double s = sqrt(1.0 + C[2][2] - C[0][0] - C[1][1]) * 2.0;
-        q[0] = (C[1][0] - C[0][1]) / s;
-        q[1] = (C[0][2] + C[2][0]) / s;
-        q[2] = (C[1][2] + C[2][1]) / s;
-        q[3] = 0.25 * s;
-    }
-    double n = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-    if (n > 0.0) {
-        for (int i = 0; i < 4; ++i) q[i] /= n;
-    }
-}
-
-static void quat_to_dcm(const double q[4], double C[3][3])
-{
-    double n = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-    double inv = (n > 0.0) ? (1.0 / n) : 1.0;
-    double w = q[0] * inv, x = q[1] * inv, y = q[2] * inv, z = q[3] * inv;
-    C[0][0] = 1.0 - 2.0 * (y * y + z * z);
-    C[0][1] = 2.0 * (x * y - w * z);
-    C[0][2] = 2.0 * (x * z + w * y);
-    C[1][0] = 2.0 * (x * y + w * z);
-    C[1][1] = 1.0 - 2.0 * (x * x + z * z);
-    C[1][2] = 2.0 * (y * z - w * x);
-    C[2][0] = 2.0 * (x * z - w * y);
-    C[2][1] = 2.0 * (y * z + w * x);
-    C[2][2] = 1.0 - 2.0 * (x * x + y * y);
 }
 
 static void normalize_quat(double x[N_STATE])

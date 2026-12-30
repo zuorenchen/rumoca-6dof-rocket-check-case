@@ -202,11 +202,12 @@ def test_rocketpy_plant_casadi_and_jax_ad() -> None:
 
 def test_strapdown_ins_ad_and_c_jacobians() -> None:
     from controller import gnc as gc
+    from rocket_params import RE_WGS84
 
     backend = gc.RumocaINSBackend()
     assert backend._c_jac_lib is not None
     x0 = np.array(
-        [6378137.0, 0.0, 0.0, 0.0, 465.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1e-5, -2e-5, 1e-5, 1e-3, -1e-3, 5e-4],
+        [RE_WGS84, 0.0, 0.0, 0.0, 465.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1e-5, -2e-5, 1e-5, 1e-3, -1e-3, 5e-4],
         dtype=np.float64,
     )
     u = np.array([20.0, 0.1, -0.2, 0.01, -0.02, 0.005], dtype=np.float64)

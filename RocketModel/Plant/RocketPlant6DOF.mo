@@ -6,6 +6,7 @@ model RocketPlant6DOF "Variable-mass 6-DoF rocket plant with compile-time TVC, I
   import TVCActuator = RocketModel.Hardware.TVCActuator;
   import IMUSensor = RocketModel.Hardware.IMUSensor;
   import GPSSensor = RocketModel.Hardware.GPSSensor;
+  import VehicleNESC = RocketModel.Generated.VehicleNESC;
 
   // Defaults = NESC Case 17 initial conditions in SI
   extends RigidBodyBase6DOF(
@@ -18,8 +19,8 @@ model RocketPlant6DOF "Variable-mass 6-DoF rocket plant with compile-time TVC, I
   parameter Boolean enable_gps = false "Include 3-state TR-2S GPS submodel at compile time";
 
   // Rocket-specific parameters (keep use_smooth_aero last for CasADi/JAX index stability)
-  parameter Real m_start = 314000.0 "Initial active vehicle mass [kg]";
-  parameter Real k_jet = 0.5 "Exhaust angular-momentum loss fraction (0.5 per NESC Case 17)";
+  parameter Real m_start = VehicleNESC.s1_m_full "Initial active vehicle mass [kg]";
+  parameter Real k_jet = VehicleNESC.k_jet "Exhaust angular-momentum loss fraction (0.5 per NESC Case 17)";
   parameter Real use_smooth_aero = 0.0 "0 = exact NESC tables, 1 = smooth C-inf surrogate";
 
   // Compile-time conditional high-fidelity hardware extensions (parameters exposed as tvc.*, imu.*, gps.*)

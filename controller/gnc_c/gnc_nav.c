@@ -24,6 +24,73 @@ static void mat_add_f64(const double *a, const double *b, double *c, int n)
     }
 }
 
+static void mat_mul_f64(const double *A, const double *B, double *C, uint16_t m, uint16_t k, uint16_t n)
+{
+    arm_matrix_instance_f64 mA, mB, mC;
+    arm_mat_init_f64(&mA, m, k, (double *)A);
+    arm_mat_init_f64(&mB, k, n, (double *)B);
+    arm_mat_init_f64(&mC, m, n, C);
+    arm_mat_mult_f64(&mA, &mB, &mC);
+}
+
+static void mat_trans_f64(const double *A, double *AT, uint16_t rows, uint16_t cols)
+{
+    arm_matrix_instance_f64 mA, mAT;
+    arm_mat_init_f64(&mA, rows, cols, (double *)A);
+    arm_mat_init_f64(&mAT, cols, rows, AT);
+    arm_mat_trans_f64(&mA, &mAT);
+}
+
+static void mat_sub_f64(const double *A, const double *B, double *C, uint16_t rows, uint16_t cols)
+{
+    arm_matrix_instance_f64 mA, mB, mC;
+    arm_mat_init_f64(&mA, rows, cols, (double *)A);
+    arm_mat_init_f64(&mB, rows, cols, (double *)B);
+    arm_mat_init_f64(&mC, rows, cols, C);
+    arm_mat_sub_f64(&mA, &mB, &mC);
+}
+
+/* Compute out = A * P * A^T where A is (m x n), P is (n x n), out is (m x m). */
+static void mat_quad_f64(
+    const double *A,
+    const double *P,
+    double *out,
+    uint16_t m,
+    uint16_t n
+)
+{
+    double tmp[GNC_NE * GNC_NE];
+    double AT[GNC_NE * GNC_NE];
+    mat_trans_f64(A, AT, m, n);
+    mat_mul_f64(A, P, tmp, m, n, n);
+    mat_mul_f64(tmp, AT, out, m, n, m);
+}
+
+/* Compute out = A * diag(d) * A^T where A is (GNC_NE x GNC_NU or GNC_NZ). */
+static void mat_quad_diag_15(const double *A, const double *d, double out[GNC_NE * GNC_NE], uint16_t cols)
+{
+    double AD[GNC_NE * GNC_NZ];
+    double AT[GNC_NZ * GNC_NE];
+    for (int r = 0; r < GNC_NE; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            AD[r * cols + c] = A[r * cols + c] * d[c];
+        }
+    }
+    mat_trans_f64(A, AT, GNC_NE, cols);
+    mat_mul_f64(AD, AT, out, GNC_NE, cols, GNC_NE);
+}
+
+static void mat_vec_15x6(const double K[GNC_NE * GNC_NZ], const double v[GNC_NZ], double out[GNC_NE])
+{
+    for (int r = 0; r < GNC_NE; ++r) {
+        double acc = 0.0;
+        for (int c = 0; c < GNC_NZ; ++c) {
+            acc += K[r * GNC_NZ + c] * v[c];
+        }
+        out[r] = acc;
+    }
+}
+
 static void mat_symmetrize_f64(double *a, int n)
 {
     for (int i = 0; i < n; ++i) {
@@ -145,13 +212,8 @@ static void jacobi_psd_repair_15(double P[GNC_NE * GNC_NE], double min_eig)
             VS[r * GNC_NE + c] = V[r * GNC_NE + c] * diag[c];
         }
     }
-    arm_matrix_instance_f64 mV, mVS, mVT, mP;
-    arm_mat_init_f64(&mV, GNC_NE, GNC_NE, V);
-    arm_mat_init_f64(&mVS, GNC_NE, GNC_NE, VS);
-    arm_mat_init_f64(&mVT, GNC_NE, GNC_NE, VT);
-    arm_mat_init_f64(&mP, GNC_NE, GNC_NE, P);
-    arm_mat_trans_f64(&mV, &mVT);
-    arm_mat_mult_f64(&mVS, &mVT, &mP);
+    mat_trans_f64(V, VT, GNC_NE, GNC_NE);
+    mat_mul_f64(VS, VT, P, GNC_NE, GNC_NE, GNC_NE);
     mat_symmetrize_f64(P, GNC_NE);
 }
 
@@ -347,21 +409,8 @@ static void add_process_noise(
     double dt_s
 )
 {
-    double gam_q[GNC_NE * GNC_NU];
-    double gam_t[GNC_NU * GNC_NE];
     double q_d[GNC_NE * GNC_NE];
-    for (int r = 0; r < GNC_NE; ++r) {
-        for (int c = 0; c < GNC_NU; ++c) {
-            gam_q[r * GNC_NU + c] = gam[r * GNC_NU + c] * q_u_diag[c];
-        }
-    }
-    arm_matrix_instance_f64 mG, mGQ, mGT, mQd;
-    arm_mat_init_f64(&mG, GNC_NE, GNC_NU, (double *)gam);
-    arm_mat_init_f64(&mGQ, GNC_NE, GNC_NU, gam_q);
-    arm_mat_init_f64(&mGT, GNC_NU, GNC_NE, gam_t);
-    arm_mat_init_f64(&mQd, GNC_NE, GNC_NE, q_d);
-    arm_mat_trans_f64(&mG, &mGT);
-    arm_mat_mult_f64(&mGQ, &mGT, &mQd);
+    mat_quad_diag_15(gam, q_u_diag, q_d, GNC_NU);
     mat_add_f64(P, q_d, P, GNC_NE * GNC_NE);
     if (dt_s > 0.0) {
         double dg = q_b_bg_dens * dt_s;
@@ -564,16 +613,8 @@ int gnc_nav_predict(GNCNavState *nav, double t_s, double dt_s, const GNCIMUReadi
         }
         memcpy(nav->x, x_next, sizeof(x_next));
 
-        double phi_t[GNC_NE * GNC_NE], tmp[GNC_NE * GNC_NE], p_new[GNC_NE * GNC_NE];
-        arm_matrix_instance_f64 mPhi, mPhiT, mP, mTmp, mPnew;
-        arm_mat_init_f64(&mPhi, GNC_NE, GNC_NE, phi);
-        arm_mat_init_f64(&mPhiT, GNC_NE, GNC_NE, phi_t);
-        arm_mat_init_f64(&mP, GNC_NE, GNC_NE, nav->P);
-        arm_mat_init_f64(&mTmp, GNC_NE, GNC_NE, tmp);
-        arm_mat_init_f64(&mPnew, GNC_NE, GNC_NE, p_new);
-        arm_mat_trans_f64(&mPhi, &mPhiT);
-        arm_mat_mult_f64(&mPhi, &mP, &mTmp);
-        arm_mat_mult_f64(&mTmp, &mPhiT, &mPnew);
+        double p_new[GNC_NE * GNC_NE];
+        mat_quad_f64(phi, nav->P, p_new, GNC_NE, GNC_NE);
         add_process_noise(p_new, gam, q_u_diag, nav->q_b_bg_dens, nav->q_b_ba_dens, dt_s);
         mat_symmetrize_f64(p_new, GNC_NE);
         memcpy(nav->P, p_new, sizeof(p_new));
@@ -691,16 +732,9 @@ int gnc_nav_update_gps(GNCNavState *nav, double t_s, const GNCGPSReading *gps)
         }
 
         double HT[GNC_NE * GNC_NZ], HP[GNC_NZ * GNC_NE], S[GNC_NZ * GNC_NZ], K[GNC_NE * GNC_NZ];
-        arm_matrix_instance_f64 mH, mHT, mP, mHP, mS, mK;
-        arm_mat_init_f64(&mH, GNC_NZ, GNC_NE, H);
-        arm_mat_init_f64(&mHT, GNC_NE, GNC_NZ, HT);
-        arm_mat_init_f64(&mP, GNC_NE, GNC_NE, nav->P);
-        arm_mat_init_f64(&mHP, GNC_NZ, GNC_NE, HP);
-        arm_mat_init_f64(&mS, GNC_NZ, GNC_NZ, S);
-        arm_mat_init_f64(&mK, GNC_NE, GNC_NZ, K);
-        arm_mat_trans_f64(&mH, &mHT);
-        arm_mat_mult_f64(&mH, &mP, &mHP);
-        arm_mat_mult_f64(&mHP, &mHT, &mS);
+        mat_trans_f64(H, HT, GNC_NZ, GNC_NE);
+        mat_mul_f64(H, nav->P, HP, GNC_NZ, GNC_NE, GNC_NE);
+        mat_mul_f64(HP, HT, S, GNC_NZ, GNC_NE, GNC_NZ);
         for (int i = 0; i < GNC_NZ; ++i) {
             S[i * GNC_NZ + i] += nav->r_gps_diag[i];
         }
@@ -709,49 +743,23 @@ int gnc_nav_update_gps(GNCNavState *nav, double t_s, const GNCGPSReading *gps)
         }
 
         double dx[GNC_NE];
-        for (int r = 0; r < GNC_NE; ++r) {
-            double acc = 0.0;
-            for (int c = 0; c < GNC_NZ; ++c) {
-                acc += K[r * GNC_NZ + c] * innov[c];
-            }
-            dx[r] = acc;
-        }
+        mat_vec_15x6(K, innov, dx);
         double x_next[GNC_NX];
         gnc_boxplus(nav->x, dx, x_next);
         memcpy(nav->x, x_next, sizeof(x_next));
 
         /* Joseph-form covariance update: (I - K H) P (I - K H)^T + K R K^T */
-        double KH[GNC_NE * GNC_NE], I_KH[GNC_NE * GNC_NE], I_KHT[GNC_NE * GNC_NE];
-        double tmp1[GNC_NE * GNC_NE], P1[GNC_NE * GNC_NE];
-        double KR[GNC_NE * GNC_NZ], KT[GNC_NZ * GNC_NE], KRKT[GNC_NE * GNC_NE];
-        arm_matrix_instance_f64 mKH, mIKH, mIKHT, mTmp1, mP1, mKR, mKT, mKRKT;
-        arm_mat_init_f64(&mKH, GNC_NE, GNC_NE, KH);
-        arm_mat_init_f64(&mIKH, GNC_NE, GNC_NE, I_KH);
-        arm_mat_init_f64(&mIKHT, GNC_NE, GNC_NE, I_KHT);
-        arm_mat_init_f64(&mTmp1, GNC_NE, GNC_NE, tmp1);
-        arm_mat_init_f64(&mP1, GNC_NE, GNC_NE, P1);
-        arm_mat_init_f64(&mKR, GNC_NE, GNC_NZ, KR);
-        arm_mat_init_f64(&mKT, GNC_NZ, GNC_NE, KT);
-        arm_mat_init_f64(&mKRKT, GNC_NE, GNC_NE, KRKT);
-
-        arm_mat_mult_f64(&mK, &mH, &mKH);
+        double KH[GNC_NE * GNC_NE], I_KH[GNC_NE * GNC_NE];
+        double P1[GNC_NE * GNC_NE], KRKT[GNC_NE * GNC_NE];
+        mat_mul_f64(K, H, KH, GNC_NE, GNC_NZ, GNC_NE);
         for (int i = 0; i < GNC_NE * GNC_NE; ++i) {
             I_KH[i] = -KH[i];
         }
         for (int i = 0; i < GNC_NE; ++i) {
             I_KH[i * GNC_NE + i] += 1.0;
         }
-        arm_mat_trans_f64(&mIKH, &mIKHT);
-        arm_mat_mult_f64(&mIKH, &mP, &mTmp1);
-        arm_mat_mult_f64(&mTmp1, &mIKHT, &mP1);
-
-        for (int r = 0; r < GNC_NE; ++r) {
-            for (int c = 0; c < GNC_NZ; ++c) {
-                KR[r * GNC_NZ + c] = K[r * GNC_NZ + c] * nav->r_gps_diag[c];
-            }
-        }
-        arm_mat_trans_f64(&mK, &mKT);
-        arm_mat_mult_f64(&mKR, &mKT, &mKRKT);
+        mat_quad_f64(I_KH, nav->P, P1, GNC_NE, GNC_NE);
+        mat_quad_diag_15(K, nav->r_gps_diag, KRKT, GNC_NZ);
         mat_add_f64(P1, KRKT, nav->P, GNC_NE * GNC_NE);
         return ensure_psd_with_chol_15(nav->P, nav->chol);
     }
@@ -810,10 +818,7 @@ int gnc_nav_update_gps(GNCNavState *nav, double t_s, const GNCGPSReading *gps)
     }
 
     double p_xz_t[GNC_NZ * GNC_NE], K[GNC_NE * GNC_NZ];
-    arm_matrix_instance_f64 mPxz, mPxzT;
-    arm_mat_init_f64(&mPxz, GNC_NE, GNC_NZ, p_xz);
-    arm_mat_init_f64(&mPxzT, GNC_NZ, GNC_NE, p_xz_t);
-    arm_mat_trans_f64(&mPxz, &mPxzT);
+    mat_trans_f64(p_xz, p_xz_t, GNC_NE, GNC_NZ);
     if (solve_spd_6x15(p_zz, p_xz_t, K) != 0) {
         return -3;
     }
@@ -822,30 +827,14 @@ int gnc_nav_update_gps(GNCNavState *nav, double t_s, const GNCGPSReading *gps)
     for (int i = 0; i < GNC_NZ; ++i) {
         innov[i] = z[i] - z_mean[i];
     }
-    for (int r = 0; r < GNC_NE; ++r) {
-        double acc = 0.0;
-        for (int c = 0; c < GNC_NZ; ++c) {
-            acc += K[r * GNC_NZ + c] * innov[c];
-        }
-        dx[r] = acc;
-    }
+    mat_vec_15x6(K, innov, dx);
     gnc_boxplus(nav->x, dx, x_next);
     memcpy(nav->x, x_next, sizeof(x_next));
 
     /* P = P - K * P_zz * K^T via CMSIS-DSP */
-    double KPzz[GNC_NE * GNC_NZ], KT[GNC_NZ * GNC_NE], dP[GNC_NE * GNC_NE], P_new[GNC_NE * GNC_NE];
-    arm_matrix_instance_f64 mK, mPzz, mKPzz, mKT, mdP, mP, mPnew;
-    arm_mat_init_f64(&mK, GNC_NE, GNC_NZ, K);
-    arm_mat_init_f64(&mPzz, GNC_NZ, GNC_NZ, p_zz);
-    arm_mat_init_f64(&mKPzz, GNC_NE, GNC_NZ, KPzz);
-    arm_mat_init_f64(&mKT, GNC_NZ, GNC_NE, KT);
-    arm_mat_init_f64(&mdP, GNC_NE, GNC_NE, dP);
-    arm_mat_init_f64(&mP, GNC_NE, GNC_NE, nav->P);
-    arm_mat_init_f64(&mPnew, GNC_NE, GNC_NE, P_new);
-    arm_mat_mult_f64(&mK, &mPzz, &mKPzz);
-    arm_mat_trans_f64(&mK, &mKT);
-    arm_mat_mult_f64(&mKPzz, &mKT, &mdP);
-    arm_mat_sub_f64(&mP, &mdP, &mPnew);
+    double dP[GNC_NE * GNC_NE], P_new[GNC_NE * GNC_NE];
+    mat_quad_f64(K, p_zz, dP, GNC_NE, GNC_NZ);
+    mat_sub_f64(nav->P, dP, P_new, GNC_NE, GNC_NE);
     memcpy(nav->P, P_new, sizeof(P_new));
     nav->chol_valid = (ensure_psd_with_chol_15(nav->P, nav->chol) == 0);
     return nav->chol_valid ? 0 : -2;

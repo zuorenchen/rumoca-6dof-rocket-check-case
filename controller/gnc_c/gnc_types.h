@@ -1,46 +1,16 @@
 #ifndef ROCKET_GNC_TYPES_H
 #define ROCKET_GNC_TYPES_H
 
+#include "gnc_params.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* ==========================================================================
- * Compile-time flight-software constants (matching RocketModel/Constants.mo
- * and RocketModel/Vehicle/{Propulsion,MassProperties}.mo)
+ * Controller dimensions (physical/vehicle constants live in gnc_params.h,
+ * generated from params/*.toml by tools/gen_params.py)
  * ========================================================================== */
-#define GNC_PI            3.14159265358979323846
-#define GNC_DEG2RAD       (GNC_PI / 180.0)
-#define GNC_RAD2DEG       (180.0 / GNC_PI)
-
-#define GNC_RE_WGS84      6378137.0
-#define GNC_MU_WGS84      3.986004418e14
-#define GNC_OMEGA_E       7.292115e-5
-#define GNC_G0_STD        9.80665
-
-#define GNC_S1_M_FULL     314000.0
-#define GNC_S1_M_EMPTY    134000.0
-#define GNC_S1_IYY_FULL   33501637.473461
-#define GNC_S1_IYY_EMPTY  10886636.572139
-#define GNC_S1_XCG_FULL   16.918790
-#define GNC_S1_XCG_EMPTY  9.421642
-#define GNC_S1_THRUST_N   17000000.0
-#define GNC_S1_ISP_S      360.0
-#define GNC_S1_MDOT_KG_S  (GNC_S1_THRUST_N / (GNC_S1_ISP_S * GNC_G0_STD))
-#define GNC_S1_BURN_S     ((GNC_S1_M_FULL - GNC_S1_M_EMPTY) / GNC_S1_MDOT_KG_S)
-#define GNC_S1_XNOZ_VRS_M 35.0
-
-#define GNC_S2_M_FULL     99000.0
-#define GNC_S2_M_EMPTY    19000.0
-#define GNC_S2_IYY_FULL   941063.762626
-#define GNC_S2_IYY_EMPTY  212384.868421
-#define GNC_S2_XCG_FULL   4.797980
-#define GNC_S2_XCG_EMPTY  3.947368
-#define GNC_S2_THRUST_N   5000000.0
-#define GNC_S2_ISP_S      390.0
-#define GNC_S2_MDOT_KG_S  (GNC_S2_THRUST_N / (GNC_S2_ISP_S * GNC_G0_STD))
-#define GNC_S2_BURN_S     ((GNC_S2_M_FULL - GNC_S2_M_EMPTY) / GNC_S2_MDOT_KG_S)
-#define GNC_S2_XNOZ_VRS_M 10.0
 
 #define GNC_NX            16   /* Nominal INS state: [r(3), v(3), q(4), bg(3), ba(3)] */
 #define GNC_NE            15   /* Error state:       [dr(3), dv(3), dtheta(3), dbg(3), dba(3)] */

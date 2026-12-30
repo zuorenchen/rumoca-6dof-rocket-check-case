@@ -1,0 +1,89 @@
+# Single-source NESC two-stage rocket vehicle, hardware, and default GNC parameters.
+# Matches twostage_inertia.dml / twostage_prop.dml, LN-200S IMU, and TR-2S LEO GPS specs.
+# Regenerate derived Modelica/C files with: python3 -m tools.gen_params
+
+[vehicle]
+radius_m = 1.5
+coast_duration_s = 96.79       # Unguided Case 17 nominal coast duration [s]
+k_jet = 0.5                    # Exhaust angular-momentum loss fraction [-]
+
+[stage1]
+m_full_kg = 314000.0
+m_empty_kg = 134000.0
+ixx_full_kgm2 = 353250.0
+ixx_empty_kgm2 = 150750.0
+iyy_full_kgm2 = 33501637.473461
+iyy_empty_kgm2 = 10886636.572139
+xcg_full_m = 16.918790
+xcg_empty_m = 9.421642
+xmrc_m = 16.918790
+thrust_n = 17000000.0
+isp_s = 360.0
+x_noz_vrs_m = 35.0
+
+[stage2]
+m_full_kg = 99000.0
+m_empty_kg = 19000.0
+ixx_full_kgm2 = 111375.0
+ixx_empty_kgm2 = 21375.0
+iyy_full_kgm2 = 941063.762626
+iyy_empty_kgm2 = 212384.868421
+xcg_full_m = 4.797980
+xcg_empty_m = 3.947368
+xmrc_m = 4.797980
+thrust_n = 5000000.0
+isp_s = 390.0
+x_noz_vrs_m = 10.0
+
+[tvc]
+cutoff_hz = 5.0
+max_gimbal_deg = 15.0
+cone_clamp = 1.0
+
+[imu]
+# Northrop Grumman LN-200S space-grade fiber-optic gyro IMU
+name = "LN200S"
+pos_vrs_m = [1.5, 0.0, 0.0]
+rate_hz = 200.0
+gyro_range_deg_s = 1000.0
+gyro_arw_deg_sqrthr = 0.07
+gyro_bias_repeat_deg_hr = 1.0
+gyro_bias_instab_deg_hr = 0.15
+gyro_bias_tau_s = 3600.0
+gyro_sf_ppm = 100.0
+gyro_misalign_mrad = 0.1
+accel_range_g = 40.0
+accel_vrw_ug_sqrthz = 35.0
+accel_bias_repeat_ug = 300.0
+accel_bias_instab_ug = 50.0
+accel_bias_tau_s = 3600.0
+accel_sf_ppm = 300.0
+accel_misalign_mrad = 0.1
+
+[gps]
+# Javad TR-2S LEO space-grade launch-vehicle GNSS receiver
+name = "TR2S_LEO_LV"
+pos_vrs_m = [1.0, 0.0, -1.5]
+rate_hz = 5.0
+pos_noise_m = 1.5
+pos_bias_sigma_m = 1.0
+pos_bias_tau_s = 60.0
+vel_noise_mps = 0.05
+latency_s = 0.0
+
+[guidance]
+target_alt_m = 370000.0
+vertical_rise_s = 2.0
+kick_end_s = 12.0
+kick_bias_deg = 19.5
+s1_hold_before_bo_s = 2.0
+s1_apogee_trim_gain_deg_per_km = 0.0
+s1_apogee_trim_max_deg = 3.0
+peg_freeze_tgo_s = 1.5
+max_gems_yaw_deg = 45.0
+
+[control]
+kp_rad_s = 1.8
+kd_rad_s = 5.0
+max_slew_deg_s = 50.0
+max_gimbal_deg = 15.0

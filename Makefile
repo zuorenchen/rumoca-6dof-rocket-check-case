@@ -1,10 +1,16 @@
 CC := gcc
-CFLAGS := -O3 -std=c99 -Wall -Wextra -Ibuild/c_rocket -Icontroller
+CFLAGS := -O3 -std=c99 -Wall -Wextra -Ibuild/c_rocket -Icontroller -Icontroller/gnc_c
 LDFLAGS := -lm
 
-.PHONY: all fetch plants c_runner rocketpy_c_runner gnc_controller sim ascent-orbit validate simupy-plots rocketpy-fetch rocketpy-validate rocketpy-mc pages test benchmark secret-check pipeline clean
+.PHONY: all params params-check fetch plants c_runner rocketpy_c_runner gnc_controller sim ascent-orbit validate simupy-plots rocketpy-fetch rocketpy-validate rocketpy-mc pages test benchmark secret-check pipeline clean
 
 all: plants c_runner rocketpy_c_runner gnc_controller
+
+params:
+	python3 -m tools.gen_params
+
+params-check:
+	python3 -m tools.gen_params --check
 
 fetch:
 	python3 -m validation.fetch_reference
@@ -14,15 +20,15 @@ plants:
 
 c_runner: build/run_case17_c
 
-build/run_case17_c: sim/c/run_case17.c controller/staging_controller.c build/c_rocket/RocketModel_Plant_RocketPlant6DOF_ode.c
+build/run_case17_c: sim/c/run_case17.c controller/staging_controller.c build/c_rocket/RocketModel_Plant_RocketPlant6DOF_ode.c sim/c/common.h controller/gnc_c/gnc_params.h
 	@mkdir -p build results
-	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
+	$(CC) $(CFLAGS) sim/c/run_case17.c controller/staging_controller.c build/c_rocket/RocketModel_Plant_RocketPlant6DOF_ode.c -o $@ $(LDFLAGS)
 
 rocketpy_c_runner: build/librocketpy_runner.so
 
-build/librocketpy_runner.so: sim/c/rocketpy_c_runner.c build/c_rocketpy/RocketModel_Plant_RocketPyPlant6DOF_ode.c
+build/librocketpy_runner.so: sim/c/rocketpy_c_runner.c build/c_rocketpy/RocketModel_Plant_RocketPyPlant6DOF_ode.c sim/c/common.h controller/gnc_c/gnc_params.h
 	@mkdir -p build results
-	$(CC) -O3 -std=c99 -Wall -Wextra -fopenmp -fPIC -shared -Isim/c -Ibuild/c_rocketpy $^ -o $@ $(LDFLAGS)
+	$(CC) -O3 -std=c99 -Wall -Wextra -fopenmp -fPIC -shared -Isim/c -Icontroller/gnc_c -Ibuild/c_rocketpy sim/c/rocketpy_c_runner.c build/c_rocketpy/RocketModel_Plant_RocketPyPlant6DOF_ode.c -o $@ $(LDFLAGS)
 
 GNC_C_SRCS := \
 	controller/gnc_c/gnc_manifold.c \
@@ -54,9 +60,9 @@ build/c_ins_jac/ins_mekf_jac.c: build/casadi/StrapdownINS_casadi.py controller/g
 
 gnc_controller: build/libgnc_controller.so
 
-build/libgnc_controller.so: $(GNC_C_SRCS) build/c_ins/RocketModel_Navigation_StrapdownINS_ode.c build/c_ins_jac/ins_mekf_jac.c $(CMSIS_DSP_SRCS) third_party/quaternion/Quaternion.c
+build/libgnc_controller.so: $(GNC_C_SRCS) build/c_ins/RocketModel_Navigation_StrapdownINS_ode.c build/c_ins_jac/ins_mekf_jac.c $(CMSIS_DSP_SRCS) third_party/quaternion/Quaternion.c controller/gnc_c/gnc_params.h controller/gnc_c/gnc_types.h
 	@mkdir -p build results
-	$(CC) -O3 -std=c99 -fPIC -shared -D__GNUC_PYTHON__ -DDISABLEFLOAT16 $(GNC_INCLUDES) $^ -o $@ $(LDFLAGS)
+	$(CC) -O3 -std=c99 -fPIC -shared -D__GNUC_PYTHON__ -DDISABLEFLOAT16 $(GNC_INCLUDES) $(GNC_C_SRCS) build/c_ins/RocketModel_Navigation_StrapdownINS_ode.c build/c_ins_jac/ins_mekf_jac.c $(CMSIS_DSP_SRCS) third_party/quaternion/Quaternion.c -o $@ $(LDFLAGS)
 
 sim: all
 	./build/run_case17_c results/case17_c.csv 0.002 50

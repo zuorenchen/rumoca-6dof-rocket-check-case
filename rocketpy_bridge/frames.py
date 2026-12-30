@@ -6,6 +6,8 @@ import math
 
 import numpy as np
 
+from common.quat import quat_to_dcm as _quat_to_dcm
+
 from ._common import E2, OMEGA_E, RE_WGS84, WGS84_B, WGS84_EP2
 
 # Coordinate frame transforms:
@@ -44,17 +46,8 @@ def launch_attitude_c_nb(inclination_deg: float, heading_deg: float, rail_button
 
 
 def quat_to_dcm(q: np.ndarray) -> np.ndarray:
-    """Return DCM from scalar-first unit quaternion `[w, x, y, z]`."""
-    qn = q / np.linalg.norm(q)
-    w, x, y, z = qn
-    return np.array(
-        [
-            [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
-            [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
-            [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)],
-        ],
-        dtype=np.float64,
-    )
+    """Return DCM from scalar-first unit quaternion `[w, x, y, z]` (normalizes input)."""
+    return _quat_to_dcm(q, normalize=True)
 
 
 def eval_v_up_fast(t: float, x: np.ndarray, spherical_earth: bool = False) -> float:

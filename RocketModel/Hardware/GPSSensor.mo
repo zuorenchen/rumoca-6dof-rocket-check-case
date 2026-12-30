@@ -1,10 +1,12 @@
 within RocketModel.Hardware;
 model GPSSensor "Toggleable space-grade GNSS receiver truth model with lever-arm kinematics and Gauss-Markov position bias"
+  import VehicleNESC = RocketModel.Generated.VehicleNESC;
+
   // Toggle & mounting/error parameters (defaults = Javad TR-2S LEO launch-vehicle GNSS receiver)
   // NOTE: Blend with `enabled` arithmetically so Rumoca 0.11.1 keeps runtime p[] slot.
   parameter Real enabled = 1.0 "1 = lever-arm + bias/noise enabled, 0 = ideal CM-origin noiseless GPS";
-  parameter Real pos_vrs_m[3] = {1.0, 0.0, -1.5} "GPS antenna position in VRS {x_aft, y_right, z_down} [m]";
-  parameter Real pos_bias_tau_s = 60.0 "Position bias Gauss-Markov correlation time [s]";
+  parameter Real pos_vrs_m[3] = VehicleNESC.gps_pos_vrs_m "GPS antenna position in VRS {x_aft, y_right, z_down} [m]";
+  parameter Real pos_bias_tau_s = VehicleNESC.gps_pos_bias_tau_s "Position bias Gauss-Markov correlation time [s]";
   parameter Real b_pos_start[3] = {0.0, 0.0, 0.0} "Initial correlated position bias in ECI [m]";
 
   // Driven by parent plant (not declared `input` for Rumoca component flattening)

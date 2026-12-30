@@ -66,6 +66,9 @@ jobs:
           make fetch
           make rocketpy-fetch
 
+      - name: Verify generated parameter files are up to date
+        run: make params-check
+
       - name: Compile Modelica plants and C99 runner
         run: make all
 
