@@ -19,40 +19,62 @@ from controller.gnc.specs import (
 from sim.py.ic_builder import MU_WGS84, OMEGA_E, RE_WGS84
 
 
+def _clamp(x: float, lo: float, hi: float) -> float:
+    return lo if x < lo else (hi if x > hi else x)
+
+
 def _local_enu_basis(r_eci: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return orthonormal ``(u_r, u_e, u_n)`` radial-up, east, north unit vectors in ECI."""
-    rm = float(np.linalg.norm(r_eci))
-    u_r = r_eci / rm
-    z_hat = np.array([0.0, 0.0, 1.0], dtype=np.float64)
-    east = np.cross(z_hat, u_r)
-    em = float(np.linalg.norm(east))
+    rx, ry, rz = float(r_eci[0]), float(r_eci[1]), float(r_eci[2])
+    inv_r = 1.0 / math.sqrt(rx * rx + ry * ry + rz * rz)
+    urx, ury, urz = rx * inv_r, ry * inv_r, rz * inv_r
+    # east = z_hat x u_r = (-ury, urx, 0)
+    em = math.hypot(ury, urx)
     if em < 1e-8:
-        u_e = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+        uex, uey, uez = 0.0, 1.0, 0.0
     else:
-        u_e = east / em
-    u_n = np.cross(u_r, u_e)
-    return u_r, u_e, u_n
+        inv_e = 1.0 / em
+        uex, uey, uez = -ury * inv_e, urx * inv_e, 0.0
+    # u_n = u_r x u_e
+    unx = ury * uez - urz * uey
+    uny = urz * uex - urx * uez
+    unz = urx * uey - ury * uex
+    return (
+        np.array([urx, ury, urz], dtype=np.float64),
+        np.array([uex, uey, uez], dtype=np.float64),
+        np.array([unx, uny, unz], dtype=np.float64),
+    )
 
 
 def predict_kepler_apogee(r_eci: np.ndarray, v_eci: np.ndarray) -> tuple[float, float]:
     """Return ``(h_apo_m, time_to_apo_s)`` using exact two-body Keplerian relations."""
-    rm = float(np.linalg.norm(r_eci))
-    vm = float(np.linalg.norm(v_eci))
-    eps = 0.5 * vm * vm - MU_WGS84 / rm
+    rx, ry, rz = float(r_eci[0]), float(r_eci[1]), float(r_eci[2])
+    vx, vy, vz = float(v_eci[0]), float(v_eci[1]), float(v_eci[2])
+    rm = math.sqrt(rx * rx + ry * ry + rz * rz)
+    vm2 = vx * vx + vy * vy + vz * vz
+    eps = 0.5 * vm2 - MU_WGS84 / rm
     if eps >= -1e-6:
         return math.inf, math.inf
     a = -MU_WGS84 / (2.0 * eps)
-    h_vec = np.cross(r_eci, v_eci)
-    e_vec = np.cross(v_eci, h_vec) / MU_WGS84 - r_eci / rm
-    ecc = float(np.linalg.norm(e_vec))
+    # h = r x v
+    hx = ry * vz - rz * vy
+    hy = rz * vx - rx * vz
+    hz = rx * vy - ry * vx
+    inv_mu = 1.0 / MU_WGS84
+    inv_r = 1.0 / rm
+    # e = (v x h) / mu - r / |r|
+    ex = (vy * hz - vz * hy) * inv_mu - rx * inv_r
+    ey = (vz * hx - vx * hz) * inv_mu - ry * inv_r
+    ez = (vx * hy - vy * hx) * inv_mu - rz * inv_r
+    ecc = math.sqrt(ex * ex + ey * ey + ez * ez)
     ra = a * (1.0 + ecc)
     h_apo = ra - RE_WGS84
     if ecc < 1e-8:
         return h_apo, 0.0
-    rv = float(np.dot(r_eci, v_eci))
+    rv = rx * vx + ry * vy + rz * vz
     # Eccentric anomaly E from (r, r.v)
-    cos_e = np.clip((1.0 - rm / a) / ecc, -1.0, 1.0)
-    sin_e = np.clip(rv / (ecc * math.sqrt(MU_WGS84 * a)), -1.0, 1.0)
+    cos_e = _clamp((1.0 - rm / a) / ecc, -1.0, 1.0)
+    sin_e = _clamp(rv / (ecc * math.sqrt(MU_WGS84 * a)), -1.0, 1.0)
     e_anom = math.atan2(sin_e, cos_e)
     mean_anom = e_anom - ecc * math.sin(e_anom)
     if mean_anom < 0.0:
@@ -120,9 +142,12 @@ class AscentGuidance:
             return 0.5 * math.pi
 
         # Earth-relative velocity pitch angle (zero-AoA gravity turn reference)
-        v_rel = v_cm - np.cross(np.array([0.0, 0.0, OMEGA_E]), r_cm)
-        v_vert = float(np.dot(v_rel, u_r))
-        v_east = max(float(np.dot(v_rel, u_e)), 1.0)
+        # v_rel = v_cm - [0, 0, OMEGA_E] x r_cm = (vx + OMEGA_E*ry, vy - OMEGA_E*rx, vz)
+        vrx = float(v_cm[0]) + OMEGA_E * float(r_cm[1])
+        vry = float(v_cm[1]) - OMEGA_E * float(r_cm[0])
+        vrz = float(v_cm[2])
+        v_vert = vrx * float(u_r[0]) + vry * float(u_r[1]) + vrz * float(u_r[2])
+        v_east = max(vrx * float(u_e[0]) + vry * float(u_e[1]) + vrz * float(u_e[2]), 1.0)
         fpa_rel = math.atan2(v_vert, v_east)
 
         # C1-continuous raised-cosine pitchover pulse below fpa_rel:
@@ -131,25 +156,23 @@ class AscentGuidance:
             s = (t_s - cfg.vertical_rise_s) / max(cfg.kick_end_s - cfg.vertical_rise_s, 1e-6)
             pulse = 0.5 * (1.0 - math.cos(2.0 * math.pi * s))
             kick_offset = math.radians(cfg.kick_bias_deg) * pulse
-            return float(np.clip(fpa_rel - kick_offset, math.radians(30.0), 0.5 * math.pi))
+            return _clamp(fpa_rel - kick_offset, math.radians(30.0), 0.5 * math.pi)
 
         # Gentle bounded trim on predicted coast apogee error (attenuated near high qbar)
         h_apo_pred, _ = predict_kepler_apogee(r_cm, v_cm)
-        alt_m = float(np.linalg.norm(r_cm)) - RE_WGS84
-        trim_weight = float(np.clip((alt_m - 12000.0) / 15000.0, 0.0, 1.0))
+        alt_m = math.sqrt(float(r_cm[0] * r_cm[0] + r_cm[1] * r_cm[1] + r_cm[2] * r_cm[2])) - RE_WGS84
+        trim_weight = _clamp((alt_m - 12000.0) / 15000.0, 0.0, 1.0)
         if math.isfinite(h_apo_pred) and alt_m > 12000.0 and cfg.s1_apogee_trim_gain_deg_per_km > 0.0:
             err_km = (h_apo_pred - self.cfg.target_alt_m) / 1e3
-            trim_deg = float(
-                np.clip(
-                    -cfg.s1_apogee_trim_gain_deg_per_km * err_km,
-                    -cfg.s1_apogee_trim_max_deg,
-                    cfg.s1_apogee_trim_max_deg,
-                )
+            trim_deg = _clamp(
+                -cfg.s1_apogee_trim_gain_deg_per_km * err_km,
+                -cfg.s1_apogee_trim_max_deg,
+                cfg.s1_apogee_trim_max_deg,
             )
             trim_rad = math.radians(trim_deg) * trim_weight
         else:
             trim_rad = 0.0
-        return float(np.clip(fpa_rel + trim_rad, math.radians(30.0), 0.5 * math.pi))
+        return _clamp(fpa_rel + trim_rad, math.radians(30.0), 0.5 * math.pi)
 
     def should_stage(
         self,
@@ -171,7 +194,8 @@ class AscentGuidance:
         if t_to_apo <= dt_pre:
             return True
         # Failsafe if vehicle is already descending past apogee
-        return float(np.dot(r_cm, v_cm)) <= 0.0
+        rv = float(r_cm[0] * v_cm[0] + r_cm[1] * v_cm[1] + r_cm[2] * v_cm[2])
+        return rv <= 0.0
 
     def compute(
         self,
@@ -192,7 +216,7 @@ class AscentGuidance:
                 self.rate_null_mode = True
             pitch = self._s1_pitch_rad(t_s, r_cm, v_cm, u_r, u_e)
             u_t = math.sin(pitch) * u_r + math.cos(pitch) * u_e
-            return u_t / float(np.linalg.norm(u_t))
+            return u_t / math.sqrt(float(u_t[0] * u_t[0] + u_t[1] * u_t[1] + u_t[2] * u_t[2]))
 
         if phase == GNCPhase.COAST or phase == GNCPhase.ORBIT:
             self._s2_hold_u_eci = None
@@ -208,10 +232,10 @@ class AscentGuidance:
                 return self._s2_hold_u_eci
             t_go = max(t_go, 0.5)
 
-        rm = float(np.linalg.norm(r_cm))
-        v_r = float(np.dot(v_cm, u_r))
-        v_e = float(np.dot(v_cm, u_e))
-        v_n = float(np.dot(v_cm, u_n))
+        rm = math.sqrt(float(r_cm[0] * r_cm[0] + r_cm[1] * r_cm[1] + r_cm[2] * r_cm[2]))
+        v_r = float(v_cm[0] * u_r[0] + v_cm[1] * u_r[1] + v_cm[2] * u_r[2])
+        v_e = float(v_cm[0] * u_e[0] + v_cm[1] * u_e[1] + v_cm[2] * u_e[2])
+        v_n = float(v_cm[0] * u_n[0] + v_cm[1] * u_n[1] + v_cm[2] * u_n[2])
         v_h = math.hypot(v_e, v_n)
 
         # Effective radial gravity + centrifugal acceleration averaged across burn
@@ -226,7 +250,7 @@ class AscentGuidance:
         det = L * Q - J * S
         if abs(det) > 1e-6:
             A = (dv_r * Q - dr * J) / det
-            u_r_cmd = float(np.clip(A, -0.85, 0.85))
+            u_r_cmd = _clamp(A, -0.85, 0.85)
         else:
             u_r_cmd = self._last_u_r
         self._last_u_r = u_r_cmd
@@ -236,7 +260,7 @@ class AscentGuidance:
         dv_rem_horiz = L * horiz_scale
         dv_req = max(self.v_circ_target - v_e, 0.0)
         if dv_rem_horiz > dv_req + 1.0:
-            cos_psi = float(np.clip(dv_req / dv_rem_horiz, math.cos(math.radians(self.cfg.max_gems_yaw_deg)), 1.0))
+            cos_psi = _clamp(dv_req / dv_rem_horiz, math.cos(math.radians(self.cfg.max_gems_yaw_deg)), 1.0)
             psi_mag = math.acos(cos_psi)
         else:
             psi_mag = 0.0
@@ -253,7 +277,7 @@ class AscentGuidance:
 
         u_h = math.cos(psi_cmd) * u_e + math.sin(psi_cmd) * u_n
         u_t = u_r_cmd * u_r + horiz_scale * u_h
-        u_t /= float(np.linalg.norm(u_t))
+        u_t /= math.sqrt(float(u_t[0] * u_t[0] + u_t[1] * u_t[1] + u_t[2] * u_t[2]))
         if t_go <= self.cfg.peg_freeze_tgo_s + 0.15:
             self._s2_hold_u_eci = u_t.copy()
         return u_t

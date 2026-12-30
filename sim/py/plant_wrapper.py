@@ -125,6 +125,20 @@ class CPlant:
             raise RuntimeError(f"derivative_rhs failed with {rc} at t={t}")
         return self._dx_buf.copy()
 
+    def rhs_into(self, t: float, x: np.ndarray, p_ptr: Any, out_buf: np.ndarray) -> None:
+        """Evaluate derivative_rhs directly into preallocated ``out_buf`` (zero allocation)."""
+        self._y_buf[: self.n_state] = x
+        rc = self._rhs(float(t), self._y_ptr, p_ptr, out_buf.ctypes.data_as(self._dptr))
+        if rc != 0:
+            raise RuntimeError(f"derivative_rhs failed with {rc} at t={t}")
+
+    def rhs_into_ptr(self, t: float, x: np.ndarray, p_ptr: Any, out_ptr: Any) -> None:
+        """Evaluate derivative_rhs directly into a cached ctypes ``out_ptr`` (fastest path)."""
+        self._y_buf[: self.n_state] = x
+        rc = self._rhs(float(t), self._y_ptr, p_ptr, out_ptr)
+        if rc != 0:
+            raise RuntimeError(f"derivative_rhs failed with {rc} at t={t}")
+
     def refresh_ptr(self, t: float, x: np.ndarray, p_ptr: Any) -> np.ndarray:
         """Evaluate algebraics using a cached parameter pointer; returns internal buffer view."""
         self._y_buf[: self.n_state] = x

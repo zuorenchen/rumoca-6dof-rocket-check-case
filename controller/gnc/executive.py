@@ -86,7 +86,14 @@ class AscentGNCController:
     def staged(self) -> bool:
         return self.phase in (GNCPhase.S2_BURN, GNCPhase.ORBIT)
 
-    def _update_phase_and_mass(self, t_s: float, dt_s: float, imu: IMUReading) -> None:
+    def _update_phase_and_mass(
+        self,
+        t_s: float,
+        dt_s: float,
+        imu: IMUReading,
+        *,
+        guid_due: bool,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
         f_x_corr = float(imu.f_meas_b[0] - self.nav.x[13])
         if self.phase == GNCPhase.S1_BURN:
             self._m_hat = max(S1_M_FULL - S1_MDOT_KG_S * t_s, 134000.0)
@@ -98,17 +105,22 @@ class AscentGNCController:
                     self.phase = GNCPhase.COAST
             else:
                 self._burnout_timer = 0.0
-        elif self.phase == GNCPhase.COAST:
+            return None
+        if self.phase == GNCPhase.COAST:
             assert self.t_bo1 is not None
-            r_cm, v_cm, _, _ = self.nav.cm_state(self._m_hat, staged=False, omega_meas_b=imu.omega_meas_b)
-            if self.guidance.should_stage(t_s, self.t_bo1, r_cm, v_cm):
+            if not guid_due:
+                return None
+            cm = self.nav.cm_state(self._m_hat, staged=False, omega_meas_b=imu.omega_meas_b)
+            if self.guidance.should_stage(t_s, self.t_bo1, cm[0], cm[1]):
                 self.t_stage = t_s
                 self._m_hat = S2_M_FULL
                 self._burnout_timer = 0.0
                 self.phase = GNCPhase.S2_BURN
                 self._last_guid_t = -1e9
                 self._last_ctrl_t = -1e9
-        elif self.phase == GNCPhase.S2_BURN:
+                return None
+            return cm
+        if self.phase == GNCPhase.S2_BURN:
             assert self.t_stage is not None
             self._m_hat = max(S2_M_FULL - S2_MDOT_KG_S * (t_s - self.t_stage), S2_M_EMPTY)
             if (t_s - self.t_stage) > 5.0 and f_x_corr < G0_STD:
@@ -119,6 +131,8 @@ class AscentGNCController:
                     self.phase = GNCPhase.ORBIT
             else:
                 self._burnout_timer = 0.0
+            return None
+        return None
 
     def step(
         self,
@@ -136,34 +150,41 @@ class AscentGNCController:
         if gps is not None and gps.valid:
             self.nav.update_gps(t_s, gps)
 
-        # Phase / solid-burnout / staging logic (sensor-driven)
-        self._update_phase_and_mass(t_s, dt_s, imu)
+        # Phase / solid-burnout / staging logic (should_stage gated at guidance rate 10 Hz)
+        guid_due = (t_s - self._last_guid_t) >= self._guid_period - 1e-9
+        cm = self._update_phase_and_mass(t_s, dt_s, imu, guid_due=guid_due)
         staged = self.staged
-        r_cm, v_cm, q_hat, omega_hat = self.nav.cm_state(self._m_hat, staged=staged, omega_meas_b=imu.omega_meas_b)
+        guid_due = (t_s - self._last_guid_t) >= self._guid_period - 1e-9
+        ctrl_due = (t_s - self._last_ctrl_t) >= self._ctrl_period - 1e-9
 
-        # Guidance (G) at 10 Hz
-        if (t_s - self._last_guid_t) >= self._guid_period - 1e-9:
-            self._last_guid_t = t_s
-            self._u_t_cmd = self.guidance.compute(t_s, self.phase, r_cm, v_cm, self._m_hat, self.t_stage)
+        if guid_due or ctrl_due:
+            if cm is None:
+                cm = self.nav.cm_state(self._m_hat, staged=staged, omega_meas_b=imu.omega_meas_b)
+            r_cm, v_cm, q_hat, omega_hat = cm
 
-        # Attitude Control (C) at 100 Hz
-        if (t_s - self._last_ctrl_t) >= self._ctrl_period - 1e-9:
-            self._last_ctrl_t = t_s
-            if self.phase == GNCPhase.S1_BURN:
-                thrust_n = S1_THRUST_N
-            elif self.phase == GNCPhase.S2_BURN:
-                thrust_n = S2_THRUST_N
-            else:
-                thrust_n = 0.0
-            self._delta_cmd = self.control.compute(
-                q_hat,
-                omega_hat,
-                self._u_t_cmd,
-                self._m_hat,
-                staged=staged,
-                thrust_n=thrust_n,
-                rate_null_only=self.guidance.rate_null_mode,
-            )
+            # Guidance (G) at 10 Hz
+            if guid_due:
+                self._last_guid_t = t_s
+                self._u_t_cmd = self.guidance.compute(t_s, self.phase, r_cm, v_cm, self._m_hat, self.t_stage)
+
+            # Attitude Control (C) at 100 Hz
+            if ctrl_due:
+                self._last_ctrl_t = t_s
+                if self.phase == GNCPhase.S1_BURN:
+                    thrust_n = S1_THRUST_N
+                elif self.phase == GNCPhase.S2_BURN:
+                    thrust_n = S2_THRUST_N
+                else:
+                    thrust_n = 0.0
+                self._delta_cmd = self.control.compute(
+                    q_hat,
+                    omega_hat,
+                    self._u_t_cmd,
+                    self._m_hat,
+                    staged=staged,
+                    thrust_n=thrust_n,
+                    rate_null_only=self.guidance.rate_null_mode,
+                )
 
         s1_cmd = 1.0 if self.phase == GNCPhase.S1_BURN else 0.0
         s2_cmd = 1.0 if self.phase == GNCPhase.S2_BURN else 0.0

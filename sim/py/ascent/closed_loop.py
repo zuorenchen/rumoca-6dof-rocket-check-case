@@ -409,12 +409,36 @@ def run_closed_loop_ascent_to_orbit(
         float(y0[y_alpha]),
     )
 
-    x_mid_sample = np.empty(ascent_plant.n_state, dtype=np.float64)
-    zeros3 = np.zeros(3, dtype=np.float64)
+    n_st = ascent_plant.n_state
+    x_mid_sample = np.empty(n_st, dtype=np.float64)
+    k1 = np.empty(n_st, dtype=np.float64)
+    k2 = np.empty(n_st, dtype=np.float64)
+    k3 = np.empty(n_st, dtype=np.float64)
+    k4 = np.empty(n_st, dtype=np.float64)
+    x2 = np.empty(n_st, dtype=np.float64)
+    x3 = np.empty(n_st, dtype=np.float64)
+    x4 = np.empty(n_st, dtype=np.float64)
+    k_acc = np.empty(n_st, dtype=np.float64)
+    k1_ptr = ascent_plant.dptr(k1)
+    k2_ptr = ascent_plant.dptr(k2)
+    k3_ptr = ascent_plant.dptr(k3)
+    k4_ptr = ascent_plant.dptr(k4)
+    half_dt = 0.5 * dt_s
+    dt_sixth = dt_s / 6.0
+    re_sq = RE_WGS84 * RE_WGS84
+    rhs_into_ptr = ascent_plant.rhs_into_ptr
+    refresh_ptr = ascent_plant.refresh_ptr
+    imu_n_a0, imu_n_a1, imu_n_a2 = s_na
+    imu_n_g0, imu_n_g1, imu_n_g2 = s_ng
+    imu_w_a0, imu_w_a1, imu_w_a2 = s_wba
+    imu_w_g0, imu_w_g1, imu_w_g2 = s_wbg
+    gps_w_0, gps_w_1, gps_w_2 = s_gwb
+    gps_np_0, gps_np_1, gps_np_2 = s_gnp
+    gps_nv_0, gps_nv_1, gps_nv_2 = s_gnv
 
     for k in range(max_ascent_steps):
         t = k * dt_s
-        t_mid = t + 0.5 * dt_s
+        t_mid = t + half_dt
         t_next = t + dt_s
 
         # Truth-side physical staging command execution (GNC controls ignition time)
@@ -431,14 +455,17 @@ def run_closed_loop_ascent_to_orbit(
 
         # Update piecewise-constant Gauss-Markov bias driving rates inside Modelica
         if enable_noise:
-            _set_vec3(s_wbg, imu_rng.normal(0.0, imu_bg_scale, size=3))
-            _set_vec3(s_wba, imu_rng.normal(0.0, imu_ba_scale, size=3))
+            wbg = imu_rng.normal(0.0, imu_bg_scale, size=3)
+            wba = imu_rng.normal(0.0, imu_ba_scale, size=3)
+            p_work[imu_w_g0], p_work[imu_w_g1], p_work[imu_w_g2] = wbg[0], wbg[1], wbg[2]
+            p_work[imu_w_a0], p_work[imu_w_a1], p_work[imu_w_a2] = wba[0], wba[1], wba[2]
             if k % gps_div == 0:
-                _set_vec3(s_gwb, gps_rng.normal(0.0, gps_bp_scale, size=3))
+                gwb = gps_rng.normal(0.0, gps_bp_scale, size=3)
+                p_work[gps_w_0], p_work[gps_w_1], p_work[gps_w_2] = gwb[0], gwb[1], gwb[2]
         else:
-            _set_vec3(s_wbg, zeros3)
-            _set_vec3(s_wba, zeros3)
-            _set_vec3(s_gwb, zeros3)
+            p_work[imu_w_g0] = p_work[imu_w_g1] = p_work[imu_w_g2] = 0.0
+            p_work[imu_w_a0] = p_work[imu_w_a1] = p_work[imu_w_a2] = 0.0
+            p_work[gps_w_0] = p_work[gps_w_1] = p_work[gps_w_2] = 0.0
 
         # Apply flight-software commands to Modelica plant inputs
         p_work[s_s1] = truth_s1
@@ -447,29 +474,45 @@ def run_closed_loop_ascent_to_orbit(
         p_work[s_dcy] = float(cmd.delta_cmd_rad[0])
         p_work[s_dcz] = float(cmd.delta_cmd_rad[1])
 
-        # Single coupled 4th-order RK4 step on Modelica AutonomousRocketPlant (25 states)
-        k1 = ascent_plant.rhs_ptr(t, x, p_ptr)
-        x2 = x + 0.5 * dt_s * k1
-        k2 = ascent_plant.rhs_ptr(t_mid, x2, p_ptr)
-        x3 = x + 0.5 * dt_s * k2
-        k3 = ascent_plant.rhs_ptr(t_mid, x3, p_ptr)
-        x4 = x + dt_s * k3
-        k4 = ascent_plant.rhs_ptr(t_next, x4, p_ptr)
+        # Single coupled 4th-order RK4 step on Modelica AutonomousRocketPlant (25 states, zero alloc)
+        rhs_into_ptr(t, x, p_ptr, k1_ptr)
+        np.multiply(k1, half_dt, out=x2)
+        x2 += x
+        rhs_into_ptr(t_mid, x2, p_ptr, k2_ptr)
+        np.multiply(k2, half_dt, out=x3)
+        x3 += x
+        rhs_into_ptr(t_mid, x3, p_ptr, k3_ptr)
+        np.multiply(k3, dt_s, out=x4)
+        x4 += x
+        rhs_into_ptr(t_next, x4, p_ptr, k4_ptr)
 
-        x = x + (dt_s / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
-        x[6:10] = _quat_norm_pos(x[6:10])
+        np.add(k2, k3, out=k_acc)
+        k_acc *= 2.0
+        k_acc += k1
+        k_acc += k4
+        k_acc *= dt_sixth
+        x += k_acc
+        qw, qx, qy, qz = float(x[6]), float(x[7]), float(x[8]), float(x[9])
+        qn = math.sqrt(qw * qw + qx * qx + qy * qy + qz * qz)
+        if qn < 1e-15:
+            x[6], x[7], x[8], x[9] = 1.0, 0.0, 0.0, 0.0
+        else:
+            qinv = -1.0 / qn if qw < 0.0 else 1.0 / qn
+            x[6], x[7], x[8], x[9] = qw * qinv, qx * qinv, qy * qinv, qz * qinv
 
         # Sample IMU (200 Hz, midpoint dynamics with updated t_next biases) directly from Modelica
         if enable_noise:
-            _set_vec3(s_na, imu_rng.normal(0.0, imu_vrw_std, size=3))
-            _set_vec3(s_ng, imu_rng.normal(0.0, imu_arw_std, size=3))
+            na = imu_rng.normal(0.0, imu_vrw_std, size=3)
+            ng = imu_rng.normal(0.0, imu_arw_std, size=3)
+            p_work[imu_n_a0], p_work[imu_n_a1], p_work[imu_n_a2] = na[0], na[1], na[2]
+            p_work[imu_n_g0], p_work[imu_n_g1], p_work[imu_n_g2] = ng[0], ng[1], ng[2]
         else:
-            _set_vec3(s_na, zeros3)
-            _set_vec3(s_ng, zeros3)
+            p_work[imu_n_a0] = p_work[imu_n_a1] = p_work[imu_n_a2] = 0.0
+            p_work[imu_n_g0] = p_work[imu_n_g1] = p_work[imu_n_g2] = 0.0
         x_mid_sample[:] = x3
         x_mid_sample[st_bg : st_bg + 3] = x[st_bg : st_bg + 3]
         x_mid_sample[st_ba : st_ba + 3] = x[st_ba : st_ba + 3]
-        y_mid = ascent_plant.refresh_ptr(t_mid, x_mid_sample, p_ptr)
+        y_mid = refresh_ptr(t_mid, x_mid_sample, p_ptr)
         qbar_kpa = float(y_mid[y_qbar]) * 1e-3
         aoa_deg = float(y_mid[y_alpha])
         sat_a = bool(y_mid[y_sat_a] > 0.5)
@@ -510,15 +553,17 @@ def run_closed_loop_ascent_to_orbit(
         y_end: np.ndarray | None = None
         if need_gps or need_log:
             if need_gps and enable_noise:
-                _set_vec3(s_gnp, gps_rng.normal(0.0, gps_spec.pos_noise_m, size=3))
-                _set_vec3(s_gnv, gps_rng.normal(0.0, gps_spec.vel_noise_mps, size=3))
+                gnp = gps_rng.normal(0.0, gps_spec.pos_noise_m, size=3)
+                gnv = gps_rng.normal(0.0, gps_spec.vel_noise_mps, size=3)
+                p_work[gps_np_0], p_work[gps_np_1], p_work[gps_np_2] = gnp[0], gnp[1], gnp[2]
+                p_work[gps_nv_0], p_work[gps_nv_1], p_work[gps_nv_2] = gnv[0], gnv[1], gnv[2]
             elif need_gps:
-                _set_vec3(s_gnp, zeros3)
-                _set_vec3(s_gnv, zeros3)
+                p_work[gps_np_0] = p_work[gps_np_1] = p_work[gps_np_2] = 0.0
+                p_work[gps_nv_0] = p_work[gps_nv_1] = p_work[gps_nv_2] = 0.0
             p_work[s_s1] = truth_s1
             p_work[s_s2] = truth_s2
             p_work[s_st] = truth_staged
-            y_end = ascent_plant.refresh_ptr(t_next, x, p_ptr)
+            y_end = refresh_ptr(t_next, x, p_ptr)
 
         if need_gps:
             assert y_end is not None
@@ -537,11 +582,17 @@ def run_closed_loop_ascent_to_orbit(
         # Track peak diagnostics (read achieved TVC deflection from Modelica output)
         delta_eff_now = y_end[y_delta_eff : y_delta_eff + 2] if y_end is not None else x[st_tvc : st_tvc + 2]
         tvc_mag_deg = math.degrees(math.hypot(float(delta_eff_now[0]), float(delta_eff_now[1])))
-        max_tvc_deg = max(max_tvc_deg, tvc_mag_deg)
-        max_qbar_kpa = max(max_qbar_kpa, qbar_kpa)
-        if truth_phase == GNCPhase.S1_BURN and t_next > 10.0 and abs(aoa_deg) > max_aoa_deg:
-            max_aoa_deg = abs(aoa_deg)
-        gems_peak_deg = max(gems_peak_deg, abs(math.degrees(cmd.psi_gems_rad)))
+        if tvc_mag_deg > max_tvc_deg:
+            max_tvc_deg = tvc_mag_deg
+        if qbar_kpa > max_qbar_kpa:
+            max_qbar_kpa = qbar_kpa
+        if truth_phase == GNCPhase.S1_BURN and t_next > 10.0:
+            a_abs = abs(aoa_deg)
+            if a_abs > max_aoa_deg:
+                max_aoa_deg = a_abs
+        g_abs = abs(math.degrees(cmd.psi_gems_rad))
+        if g_abs > gems_peak_deg:
+            gems_peak_deg = g_abs
 
         if need_log:
             assert y_end is not None
@@ -560,10 +611,12 @@ def run_closed_loop_ascent_to_orbit(
         if burnout_s2_now:
             break
 
-        if stop_on_impact and t_next > 10.0 and float(np.linalg.norm(x[0:3])) < RE_WGS84:
-            impacted_ascent = True
-            t_impact = t_next
-            break
+        if stop_on_impact and t_next > 10.0:
+            rx_i, ry_i, rz_i = float(x[0]), float(x[1]), float(x[2])
+            if (rx_i * rx_i + ry_i * ry_i + rz_i * rz_i) < re_sq:
+                impacted_ascent = True
+                t_impact = t_next
+                break
 
     ascent_wall_s = time.perf_counter() - t_ascent0
 

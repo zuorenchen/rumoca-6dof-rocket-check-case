@@ -1,4 +1,4 @@
-"""Rumoca StrapdownINS backend (C99 ODE + CasADi AD / C-compiled Jacobians)."""
+"""Rumoca StrapdownINS backend (C99 ODE + C99 batch RK2/GPS + CasADi AD / C-compiled Jacobians)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,100 @@ from sim.py.plant_wrapper import CPlant
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 BUILD_DIR = REPO_ROOT / "build"
+
+_INS_BATCH_C_SRC = r"""
+#include <math.h>
+#include <string.h>
+#include "RocketModel_Navigation_StrapdownINS_ode.h"
+
+#define INS_N_STATE RUMOCA_ROCKETMODEL_NAVIGATION_STRAPDOWNINS_DERIVATIVE_LEN
+#define INS_Y_LEN   RUMOCA_ROCKETMODEL_NAVIGATION_STRAPDOWNINS_Y_LEN
+#define INS_P_LEN   RUMOCA_ROCKETMODEL_NAVIGATION_STRAPDOWNINS_P_LEN
+
+static void norm_quat_pos(double *q)
+{
+    double n = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (n < 1e-15) {
+        q[0] = 1.0; q[1] = 0.0; q[2] = 0.0; q[3] = 0.0;
+        return;
+    }
+    double inv = (q[0] < 0.0) ? (-1.0 / n) : (1.0 / n);
+    q[0] *= inv; q[1] *= inv; q[2] *= inv; q[3] *= inv;
+}
+
+int ins_step_rk2_batch_c(
+    double t,
+    double dt,
+    int n_pts,
+    const double *xs,
+    const double *u,
+    const double *p_base,
+    const int *p_u_slots,
+    double *out
+)
+{
+    double p_work[INS_P_LEN];
+    double y_buf[INS_Y_LEN];
+    double dx_buf[INS_N_STATE];
+    memcpy(p_work, p_base, sizeof(p_work));
+    for (int j = 0; j < 6; ++j) {
+        p_work[p_u_slots[j]] = u[j];
+    }
+    const double half_dt = 0.5 * dt;
+    const double t_mid = t + half_dt;
+    for (int i = 0; i < n_pts; ++i) {
+        const double *xi = xs + i * INS_N_STATE;
+        double *oi = out + i * INS_N_STATE;
+        memcpy(y_buf, xi, INS_N_STATE * sizeof(double));
+        int rc = RocketModel_Navigation_StrapdownINS_derivative_rhs(t, y_buf, p_work, dx_buf);
+        if (rc != 0) return rc;
+        for (int k = 0; k < INS_N_STATE; ++k) {
+            y_buf[k] = xi[k] + half_dt * dx_buf[k];
+        }
+        rc = RocketModel_Navigation_StrapdownINS_derivative_rhs(t_mid, y_buf, p_work, dx_buf);
+        if (rc != 0) return rc;
+        for (int k = 0; k < INS_N_STATE; ++k) {
+            oi[k] = xi[k] + dt * dx_buf[k];
+        }
+        norm_quat_pos(oi + 6);
+    }
+    return 0;
+}
+
+int ins_h_gps_batch_c(
+    double t,
+    int n_pts,
+    const double *xs,
+    const double *u,
+    const double *p_base,
+    const int *p_u_slots,
+    int r_gps_slot,
+    int v_gps_slot,
+    double *out
+)
+{
+    double p_work[INS_P_LEN];
+    double y_buf[INS_Y_LEN];
+    memcpy(p_work, p_base, sizeof(p_work));
+    for (int j = 0; j < 6; ++j) {
+        p_work[p_u_slots[j]] = u[j];
+    }
+    for (int i = 0; i < n_pts; ++i) {
+        const double *xi = xs + i * INS_N_STATE;
+        double *oi = out + i * 6;
+        memcpy(y_buf, xi, INS_N_STATE * sizeof(double));
+        int rc = RocketModel_Navigation_StrapdownINS_refresh_algebraics(t, y_buf, p_work);
+        if (rc != 0) return rc;
+        oi[0] = y_buf[r_gps_slot];
+        oi[1] = y_buf[r_gps_slot + 1];
+        oi[2] = y_buf[r_gps_slot + 2];
+        oi[3] = y_buf[v_gps_slot];
+        oi[4] = y_buf[v_gps_slot + 1];
+        oi[5] = y_buf[v_gps_slot + 2];
+    }
+    return 0;
+}
+"""
 
 
 def _load_casadi_ins_module(casadi_path: Path) -> Any:
@@ -50,7 +144,7 @@ def _build_casadi_gps_fn(casadi_path: Path, r_gps_slot: int, v_gps_slot: int) ->
 
 
 class RumocaINSBackend:
-    """Shared Rumoca-generated C99 ODE and CasADi AD Jacobian backend for MEKF and UKF."""
+    """Shared Rumoca-generated C99 ODE, C99 batch kernels, and CasADi AD Jacobian backend."""
 
     def __init__(self, build_dir: Path = BUILD_DIR, compile_c_jac: bool = True) -> None:
         self.build_dir = Path(build_dir)
@@ -66,6 +160,7 @@ class RumocaINSBackend:
             self.plant.p_slot(k)
             for k in ("f_imu_bx", "f_imu_by", "f_imu_bz", "omega_imu_bx", "omega_imu_by", "omega_imu_bz")
         ]
+        self._p_u_slots_c = (ctypes.c_int * 6)(*self.p_u_slots)
 
         casadi_path = self.build_dir / "casadi" / "StrapdownINS_casadi.py"
         mod = _load_casadi_ins_module(casadi_path)
@@ -76,11 +171,17 @@ class RumocaINSBackend:
         # Build CasADi AD discrete-step error-state Jacobians (Phi_15, Gamma_15) & H_6x15
         self.phi_gamma_fn, self.h_jac_fn = self._build_ad_functions()
         self._c_jac_lib = self._load_or_compile_c_jac() if compile_c_jac else None
+        self._c_batch_lib = self._load_or_compile_c_batch() if compile_c_jac else None
         self._init_c_jac_buffers()
 
         # Reusable buffers for fast C99 stepping
         self._p_work = self.plant.default_p.copy()
         self._p_ptr = self.plant.dptr(self._p_work)
+        self._last_p_base: np.ndarray | None = None
+        self._rk2_out = np.zeros(16, dtype=np.float64)
+        self._rk2_out_ptr = self._rk2_out.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
+        self._rk2_batch_out: np.ndarray | None = None
+        self._h_gps_batch_out: np.ndarray | None = None
 
     def _build_ad_functions(self) -> tuple[ca.Function, ca.Function]:
         t = ca.MX.sym("t")
@@ -132,7 +233,6 @@ class RumocaINSBackend:
             if not need_build and casadi_src.exists():
                 need_build = casadi_src.stat().st_mtime > so_path.stat().st_mtime
             if not need_build:
-                # Rebuild if existing library predates dense output generation
                 chk = ctypes.CDLL(str(so_path))
                 chk.ins_phi_gamma_sparsity_out.restype = ctypes.POINTER(ctypes.c_longlong)
                 chk.ins_phi_gamma_sparsity_out.argtypes = [ctypes.c_int]
@@ -164,6 +264,46 @@ class RumocaINSBackend:
                 wk.restype = ctypes.c_int
             return lib
         except (OSError, subprocess.SubprocessError, AttributeError, RuntimeError):
+            return None
+
+    def _load_or_compile_c_batch(self) -> ctypes.CDLL | None:
+        c_ins_dir = self.build_dir / "c_ins"
+        ins_c = c_ins_dir / "RocketModel_Navigation_StrapdownINS_ode.c"
+        c_dir = self.build_dir / "c_ins_batch"
+        c_path = c_dir / "ins_batch.c"
+        so_path = self.build_dir / "libins_batch.so"
+        try:
+            need_build = not so_path.exists()
+            if not need_build and ins_c.exists():
+                need_build = ins_c.stat().st_mtime > so_path.stat().st_mtime
+            if need_build:
+                c_dir.mkdir(parents=True, exist_ok=True)
+                c_path.write_text(_INS_BATCH_C_SRC, encoding="utf-8")
+                subprocess.run(
+                    [
+                        "gcc", "-O3", "-std=c99", "-fPIC", "-shared",
+                        "-I", str(c_ins_dir),
+                        str(c_path), str(ins_c),
+                        "-lm", "-o", str(so_path),
+                    ],
+                    check=True,
+                )
+            lib = ctypes.CDLL(str(so_path))
+            dptr = ctypes.POINTER(ctypes.c_double)
+            iptr = ctypes.POINTER(ctypes.c_int)
+            lib.ins_step_rk2_batch_c.argtypes = [
+                ctypes.c_double, ctypes.c_double, ctypes.c_int,
+                dptr, dptr, dptr, iptr, dptr,
+            ]
+            lib.ins_step_rk2_batch_c.restype = ctypes.c_int
+            lib.ins_h_gps_batch_c.argtypes = [
+                ctypes.c_double, ctypes.c_int,
+                dptr, dptr, dptr, iptr,
+                ctypes.c_int, ctypes.c_int, dptr,
+            ]
+            lib.ins_h_gps_batch_c.restype = ctypes.c_int
+            return lib
+        except (OSError, subprocess.SubprocessError, AttributeError):
             return None
 
     def _init_c_jac_buffers(self) -> None:
@@ -232,9 +372,17 @@ class RumocaINSBackend:
         )
 
     def _set_u(self, p_base: np.ndarray, u: np.ndarray) -> None:
-        self._p_work[:] = p_base
-        for i, slot in enumerate(self.p_u_slots):
-            self._p_work[slot] = float(u[i])
+        if p_base is not self._last_p_base:
+            self._p_work[:] = p_base
+            self._last_p_base = p_base
+        s0, s1, s2, s3, s4, s5 = self.p_u_slots
+        pw = self._p_work
+        pw[s0] = u[0]
+        pw[s1] = u[1]
+        pw[s2] = u[2]
+        pw[s3] = u[3]
+        pw[s4] = u[4]
+        pw[s5] = u[5]
 
     def step_rk4(self, t: float, dt: float, x: np.ndarray, u: np.ndarray, p_base: np.ndarray) -> np.ndarray:
         """Advance 16-state StrapdownINS via Rumoca C99 RK4 + quaternion renormalization."""
@@ -249,12 +397,40 @@ class RumocaINSBackend:
 
     def step_rk2(self, t: float, dt: float, x: np.ndarray, u: np.ndarray, p_base: np.ndarray) -> np.ndarray:
         """Advance 16-state StrapdownINS via Rumoca C99 RK2 (midpoint)."""
+        out = np.empty(16, dtype=np.float64)
+        self.step_rk2_into(t, dt, x, u, p_base, out)
+        return out
+
+    def step_rk2_into(
+        self,
+        t: float,
+        dt: float,
+        x: np.ndarray,
+        u: np.ndarray,
+        p_base: np.ndarray,
+        out: np.ndarray,
+    ) -> None:
+        """Advance 16-state StrapdownINS into ``out`` via single-call C99 RK2."""
+        if self._c_batch_lib is not None:
+            dptr = self._dptr
+            rc = self._c_batch_lib.ins_step_rk2_batch_c(
+                float(t),
+                float(dt),
+                1,
+                x.ctypes.data_as(dptr),
+                u.ctypes.data_as(dptr),
+                p_base.ctypes.data_as(dptr),
+                self._p_u_slots_c,
+                out.ctypes.data_as(dptr),
+            )
+            if rc != 0:
+                raise RuntimeError(f"ins_step_rk2_batch_c failed with {rc}")
+            return
         self._set_u(p_base, u)
         k1 = self.plant.rhs_ptr(t, x, self._p_ptr)
         k2 = self.plant.rhs_ptr(t + 0.5 * dt, x + 0.5 * dt * k1, self._p_ptr)
-        x_next = x + dt * k2
-        x_next[6:10] = quat_norm(x_next[6:10])
-        return x_next
+        out[:] = x + dt * k2
+        out[6:10] = quat_norm(out[6:10])
 
     def step_rk2_batch(
         self,
@@ -265,6 +441,25 @@ class RumocaINSBackend:
         p_base: np.ndarray,
     ) -> np.ndarray:
         """Advance a batch of ``(N, 16)`` StrapdownINS states via Rumoca C99 RK2."""
+        n_pts = xs.shape[0]
+        if self._c_batch_lib is not None:
+            if self._rk2_batch_out is None or self._rk2_batch_out.shape[0] != n_pts:
+                self._rk2_batch_out = np.empty((n_pts, 16), dtype=np.float64)
+            out = self._rk2_batch_out
+            dptr = self._dptr
+            rc = self._c_batch_lib.ins_step_rk2_batch_c(
+                float(t),
+                float(dt),
+                n_pts,
+                xs.ctypes.data_as(dptr),
+                u.ctypes.data_as(dptr),
+                p_base.ctypes.data_as(dptr),
+                self._p_u_slots_c,
+                out.ctypes.data_as(dptr),
+            )
+            if rc != 0:
+                raise RuntimeError(f"ins_step_rk2_batch_c failed with {rc}")
+            return out
         self._set_u(p_base, u)
         rhs = self.plant._rhs
         y_buf = self.plant._y_buf
@@ -275,7 +470,6 @@ class RumocaINSBackend:
         t0 = float(t)
         tm = t0 + 0.5 * dt
         half_dt = 0.5 * dt
-        n_pts = xs.shape[0]
         out = np.empty_like(xs)
         for i in range(n_pts):
             xi = xs[i]
@@ -284,7 +478,6 @@ class RumocaINSBackend:
             y_buf[:16] = xi + half_dt * dx_buf
             rhs(tm, y_ptr, p_ptr, dx_ptr)
             out[i] = xi + dt * dx_buf
-        # Vectorized quaternion normalization + positive scalar hemisphere
         q = out[:, 6:10]
         qn = np.linalg.norm(q, axis=1, keepdims=True)
         q /= np.where(qn > 1e-15, qn, 1.0)
@@ -309,6 +502,26 @@ class RumocaINSBackend:
         p_base: np.ndarray,
     ) -> np.ndarray:
         """Evaluate predicted GPS ``[r_gps_eci, v_gps_eci]`` for a batch ``(N, 16)`` via Rumoca C99."""
+        n_pts = xs.shape[0]
+        if self._c_batch_lib is not None:
+            if self._h_gps_batch_out is None or self._h_gps_batch_out.shape[0] != n_pts:
+                self._h_gps_batch_out = np.empty((n_pts, 6), dtype=np.float64)
+            out = self._h_gps_batch_out
+            dptr = self._dptr
+            rc = self._c_batch_lib.ins_h_gps_batch_c(
+                float(t),
+                n_pts,
+                xs.ctypes.data_as(dptr),
+                u.ctypes.data_as(dptr),
+                p_base.ctypes.data_as(dptr),
+                self._p_u_slots_c,
+                self.r_gps_slot,
+                self.v_gps_slot,
+                out.ctypes.data_as(dptr),
+            )
+            if rc != 0:
+                raise RuntimeError(f"ins_h_gps_batch_c failed with {rc}")
+            return out
         self._set_u(p_base, u)
         refresh = self.plant._refresh
         y_buf = self.plant._y_buf
@@ -317,15 +530,15 @@ class RumocaINSBackend:
         r_s = self.r_gps_slot
         v_s = self.v_gps_slot
         t0 = float(t)
-        out = np.empty((xs.shape[0], 6), dtype=np.float64)
-        for i in range(xs.shape[0]):
+        out = np.empty((n_pts, 6), dtype=np.float64)
+        for i in range(n_pts):
             y_buf[:16] = xs[i]
             refresh(t0, y_ptr, p_ptr)
             out[i, 0:3] = y_buf[r_s : r_s + 3]
             out[i, 3:6] = y_buf[v_s : v_s + 3]
         return out
 
-    def phi_gamma(
+    def phi_gamma_views(
         self,
         t: float,
         dt: float,
@@ -333,7 +546,7 @@ class RumocaINSBackend:
         u: np.ndarray,
         p_base: np.ndarray,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Exact CasADi AD discrete error-state transition ``Phi_15`` and noise ``Gamma_15``."""
+        """Evaluate ``(Phi_15, Gamma_15)`` returning internal reusable F-order buffers (zero copy)."""
         if self._c_jac_lib is not None:
             self._t_buf[0] = float(t)
             self._dt_buf[0] = float(dt)
@@ -345,12 +558,22 @@ class RumocaINSBackend:
             )
             if rc != 0:
                 raise RuntimeError(f"ins_phi_gamma C kernel returned {rc}")
-            return np.array(self._phi_f, dtype=np.float64, order="C"), np.array(
-                self._gam_f, dtype=np.float64, order="C"
-            )
+            return self._phi_f, self._gam_f
         p_ca = np.ascontiguousarray(p_base[: self.n_p], dtype=np.float64)
         phi, gam = self.phi_gamma_fn(t, dt, x, u, p_ca)
         return np.array(phi, dtype=np.float64), np.array(gam, dtype=np.float64)
+
+    def phi_gamma(
+        self,
+        t: float,
+        dt: float,
+        x: np.ndarray,
+        u: np.ndarray,
+        p_base: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Exact CasADi AD discrete error-state transition ``Phi_15`` and noise ``Gamma_15``."""
+        phi, gam = self.phi_gamma_views(t, dt, x, u, p_base)
+        return np.array(phi, dtype=np.float64, order="C"), np.array(gam, dtype=np.float64, order="C")
 
     def h_jac(self, t: float, x: np.ndarray, u: np.ndarray, p_base: np.ndarray) -> np.ndarray:
         """Exact CasADi AD GPS measurement Jacobian ``H_6x15``."""
