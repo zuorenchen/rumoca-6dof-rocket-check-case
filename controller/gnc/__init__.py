@@ -16,6 +16,7 @@ returns ``TVCCommand``; it has zero access to true plant states.
 """
 
 from controller.gnc.attitude import TVCAttitudeController, TVCControlGains
+from controller.gnc.c_bridge import CAscentGNCController
 from controller.gnc.executive import AscentGNCController, initial_imu_state_from_cm
 from controller.gnc.filters import ErrorStateMEKF, ManifoldUKF
 from controller.gnc.guidance import AscentGuidance, GuidanceConfig, predict_kepler_apogee
@@ -39,6 +40,7 @@ __all__ = [
     "DEFAULT_IMU_POS_VRS_M",
     "AscentGNCController",
     "AscentGuidance",
+    "CAscentGNCController",
     "ErrorStateMEKF",
     "GNCPhase",
     "GuidanceConfig",

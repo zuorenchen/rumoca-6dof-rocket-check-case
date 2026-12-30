@@ -63,7 +63,8 @@ RocketModel/
 controller/
   staging_controller.{h,c}        External zero-delay staging state machine + CM handoff + wrench hook
   staging.py                      Python mirror of external zero-delay staging controller + CM handoff
-  gnc/                            Modular closed-loop TVC GNC package (specs, manifold, ins_backend, filters, guidance, attitude, executive)
+  gnc/                            Python reference GNC + ctypes bridge (c_bridge, gen_c_jac, specs, manifold, ins_backend, filters, guidance, attitude, executive)
+  gnc_c/                          Static-allocation C99 flight-computer GNC controller (build/libgnc_controller.so)
 sim/
   c/
     dopri5.h                      Generic header-only Dormand-Prince 5(4) FSAL adaptive stepper
@@ -95,7 +96,10 @@ rocketpy_bridge/
 docs/nesc_formulation.md          NESC assumptions, jet-damping proof, discrepancy fixes, MultiBody trade-off
 docs/nesc_errata.md               Complete 16-item catalog of NESC doc mistakes, mismatches, and archive defects
 notebooks/colab_gpu_benchmark.ipynb  Google Colab GPU benchmark (JAX vmap+jit RK4 rollouts & batched AD Jacobians)
-third_party/simupy_flight/        Unmodified NASA nesc_testcase_helper.py + NOSA-1.3 LICENSE & NOTICE.md
+third_party/
+  cmsis_dsp/                      Unmodified ARM CMSIS-DSP f64 matrix subset (Apache-2.0)
+  quaternion/                     Unmodified MartinWeigel/Quaternion (ISC)
+  simupy_flight/                  Unmodified NASA nesc_testcase_helper.py (NOSA-1.3)
 tests/                            Unit, codegen/AD, plotting, RocketPy, site link-check & 37-case pytest suite
 pyproject.toml                    Pytest pythonpath and Ruff linter configuration
 ```
@@ -169,7 +173,10 @@ Individual `Makefile` targets: `make fetch`, `make rocketpy-fetch`, `make all`, 
 
 Original code in this repository is licensed under the [MIT License](LICENSE).
 
-Third-party files under [`third_party/simupy_flight/`](third_party/simupy_flight/NOTICE.md) remain subject to their original license (NASA Open Source Agreement Version 1.3, [`third_party/simupy_flight/LICENSE`](third_party/simupy_flight/LICENSE)).
+Third-party files remain subject to their original licenses:
+- [`third_party/cmsis_dsp/`](third_party/cmsis_dsp/NOTICE.md) — ARM CMSIS-DSP `f64` matrix subset (Apache-2.0, [`LICENSE`](third_party/cmsis_dsp/LICENSE)).
+- [`third_party/quaternion/`](third_party/quaternion/NOTICE.md) — MartinWeigel/Quaternion (ISC, [`LICENSE-ISC.txt`](third_party/quaternion/LICENSE-ISC.txt)).
+- [`third_party/simupy_flight/`](third_party/simupy_flight/NOTICE.md) — NASA `nesc_testcase_helper.py` (NOSA-1.3, [`LICENSE`](third_party/simupy_flight/LICENSE)).
 
 ---
 

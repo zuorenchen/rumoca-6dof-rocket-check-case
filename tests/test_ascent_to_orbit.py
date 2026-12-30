@@ -333,3 +333,25 @@ def test_closed_loop_crosswind_and_pad_tilt_dispersion() -> None:
     assert res["max_tvc_deg"] <= 15.0 + 1e-6
     assert res["sat_accel_count"] == 0
     assert res["sat_gyro_count"] == 0
+
+
+def test_c_controller_matches_python_reference() -> None:
+    """Flight-computer C99 GNC controller (libgnc_controller.so) matches Python oracle for MEKF & UKF."""
+    import numpy as np
+
+    for filt, r_tol, cmd_tol in (("mekf", 1e-6, 1e-8), ("ukf", 1e-4, 1e-7)):
+        r_py = ato.run_closed_loop_ascent_to_orbit(
+            nav_filter=filt, target_alt_km=370.0, t_end=400.0, seed=42, use_c_controller=False
+        )
+        r_c = ato.run_closed_loop_ascent_to_orbit(
+            nav_filter=filt, target_alt_km=370.0, t_end=400.0, seed=42, use_c_controller=True
+        )
+        assert r_c["t_bo1"] == r_py["t_bo1"]
+        assert r_c["t_stage"] == r_py["t_stage"]
+        assert r_c["t_bo2"] == r_py["t_bo2"]
+        assert len(r_c["t_asc"]) == len(r_py["t_asc"])
+        assert float(np.max(np.abs(r_c["delta_cmd_deg"] - r_py["delta_cmd_deg"]))) < cmd_tol
+        assert float(np.max(np.abs(r_c["nav_err"][:, 0:3] - r_py["nav_err"][:, 0:3]))) < r_tol
+        assert float(np.max(np.abs(r_c["nav_err"][:, 3:6] - r_py["nav_err"][:, 3:6]))) < 1e-6
+        assert float(np.degrees(np.max(np.abs(r_c["nav_err"][:, 6:9] - r_py["nav_err"][:, 6:9])))) < 1e-6
+

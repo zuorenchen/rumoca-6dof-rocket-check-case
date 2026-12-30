@@ -2,9 +2,9 @@ CC := gcc
 CFLAGS := -O3 -std=c99 -Wall -Wextra -Ibuild/c_rocket -Icontroller
 LDFLAGS := -lm
 
-.PHONY: all fetch plants c_runner rocketpy_c_runner sim ascent-orbit validate simupy-plots rocketpy-fetch rocketpy-validate rocketpy-mc pages test benchmark secret-check pipeline clean
+.PHONY: all fetch plants c_runner rocketpy_c_runner gnc_controller sim ascent-orbit validate simupy-plots rocketpy-fetch rocketpy-validate rocketpy-mc pages test benchmark secret-check pipeline clean
 
-all: plants c_runner rocketpy_c_runner
+all: plants c_runner rocketpy_c_runner gnc_controller
 
 fetch:
 	python3 -m validation.fetch_reference
@@ -23,6 +23,40 @@ rocketpy_c_runner: build/librocketpy_runner.so
 build/librocketpy_runner.so: sim/c/rocketpy_c_runner.c build/c_rocketpy/RocketModel_Plant_RocketPyPlant6DOF_ode.c
 	@mkdir -p build results
 	$(CC) -O3 -std=c99 -Wall -Wextra -fopenmp -fPIC -shared -Isim/c -Ibuild/c_rocketpy $^ -o $@ $(LDFLAGS)
+
+GNC_C_SRCS := \
+	controller/gnc_c/gnc_manifold.c \
+	controller/gnc_c/gnc_nav.c \
+	controller/gnc_c/gnc_guidance.c \
+	controller/gnc_c/gnc_attitude.c \
+	controller/gnc_c/gnc_executive.c
+
+CMSIS_DSP_SRCS := \
+	third_party/cmsis_dsp/Source/MatrixFunctions/arm_mat_cholesky_f64.c \
+	third_party/cmsis_dsp/Source/MatrixFunctions/arm_mat_init_f64.c \
+	third_party/cmsis_dsp/Source/MatrixFunctions/arm_mat_inverse_f64.c \
+	third_party/cmsis_dsp/Source/MatrixFunctions/arm_mat_mult_f64.c \
+	third_party/cmsis_dsp/Source/MatrixFunctions/arm_mat_solve_lower_triangular_f64.c \
+	third_party/cmsis_dsp/Source/MatrixFunctions/arm_mat_solve_upper_triangular_f64.c \
+	third_party/cmsis_dsp/Source/MatrixFunctions/arm_mat_sub_f64.c \
+	third_party/cmsis_dsp/Source/MatrixFunctions/arm_mat_trans_f64.c
+
+GNC_INCLUDES := \
+	-Icontroller/gnc_c \
+	-Ithird_party/cmsis_dsp/Include \
+	-Ithird_party/cmsis_dsp/PrivateInclude \
+	-Ithird_party/quaternion \
+	-Ibuild/c_ins \
+	-Ibuild/c_ins_jac
+
+build/c_ins_jac/ins_mekf_jac.c: build/casadi/StrapdownINS_casadi.py controller/gnc/ins_backend.py controller/gnc/gen_c_jac.py
+	python3 -m controller.gnc.gen_c_jac
+
+gnc_controller: build/libgnc_controller.so
+
+build/libgnc_controller.so: $(GNC_C_SRCS) build/c_ins/RocketModel_Navigation_StrapdownINS_ode.c build/c_ins_jac/ins_mekf_jac.c $(CMSIS_DSP_SRCS) third_party/quaternion/Quaternion.c
+	@mkdir -p build results
+	$(CC) -O3 -std=c99 -fPIC -shared -D__GNUC_PYTHON__ -DDISABLEFLOAT16 $(GNC_INCLUDES) $^ -o $@ $(LDFLAGS)
 
 sim: all
 	./build/run_case17_c results/case17_c.csv 0.002 50
