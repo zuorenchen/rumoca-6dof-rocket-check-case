@@ -1,4 +1,4 @@
-"""Rumoca StrapdownINS backend (C99 ODE + C99 batch RK2/GPS + CasADi AD / C-compiled Jacobians)."""
+"""Rumoca StrapdownINS backend (C99 ODE + C99 batch RK2/GPS/UKF + CasADi AD / C-compiled Jacobians)."""
 
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ from sim.py.plant_wrapper import CPlant
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 BUILD_DIR = REPO_ROOT / "build"
 
+_INS_BATCH_VERSION = 2
+
 _INS_BATCH_C_SRC = r"""
 #include <math.h>
 #include <string.h>
@@ -25,8 +27,15 @@ _INS_BATCH_C_SRC = r"""
 #define INS_N_STATE RUMOCA_ROCKETMODEL_NAVIGATION_STRAPDOWNINS_DERIVATIVE_LEN
 #define INS_Y_LEN   RUMOCA_ROCKETMODEL_NAVIGATION_STRAPDOWNINS_Y_LEN
 #define INS_P_LEN   RUMOCA_ROCKETMODEL_NAVIGATION_STRAPDOWNINS_P_LEN
+#define UKF_N       15
+#define UKF_NSIG    31
 
-static void norm_quat_pos(double *q)
+int ins_batch_version_c(void)
+{
+    return 2;
+}
+
+static inline void norm_quat_pos(double *q)
 {
     double n = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
     if (n < 1e-15) {
@@ -35,6 +44,254 @@ static void norm_quat_pos(double *q)
     }
     double inv = (q[0] < 0.0) ? (-1.0 / n) : (1.0 / n);
     q[0] *= inv; q[1] *= inv; q[2] *= inv; q[3] *= inv;
+}
+
+static inline void so3_exp_c(double tx, double ty, double tz, double *dq)
+{
+    double ang = sqrt(tx * tx + ty * ty + tz * tz);
+    if (ang < 1e-10) {
+        double hx = 0.5 * tx, hy = 0.5 * ty, hz = 0.5 * tz;
+        double inv = 1.0 / sqrt(1.0 + hx * hx + hy * hy + hz * hz);
+        dq[0] = inv; dq[1] = hx * inv; dq[2] = hy * inv; dq[3] = hz * inv;
+    } else {
+        double half = 0.5 * ang;
+        double s = sin(half) / ang;
+        dq[0] = cos(half); dq[1] = tx * s; dq[2] = ty * s; dq[3] = tz * s;
+    }
+}
+
+static inline void quat_mul_norm_pos(const double *a, const double *b, double *out)
+{
+    double w1 = a[0], x1 = a[1], y1 = a[2], z1 = a[3];
+    double w2 = b[0], x2 = b[1], y2 = b[2], z2 = b[3];
+    out[0] = w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2;
+    out[1] = w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2;
+    out[2] = w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2;
+    out[3] = w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2;
+    norm_quat_pos(out);
+}
+
+static inline void so3_log_rel_c(const double *q, const double *q_ref, double *out)
+{
+    /* so3_log(conj(q_ref) * q) */
+    double w1 = q_ref[0], x1 = -q_ref[1], y1 = -q_ref[2], z1 = -q_ref[3];
+    double w2 = q[0],     x2 =  q[1],     y2 =  q[2],     z2 =  q[3];
+    double qw = w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2;
+    double qx = w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2;
+    double qy = w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2;
+    double qz = w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2;
+    if (qw < 0.0) {
+        qw = -qw; qx = -qx; qy = -qy; qz = -qz;
+    }
+    double vn = sqrt(qx * qx + qy * qy + qz * qz);
+    double s = (vn < 1e-12) ? 2.0 : (2.0 * atan2(vn, qw) / vn);
+    out[0] = qx * s;
+    out[1] = qy * s;
+    out[2] = qz * s;
+}
+
+static int cholesky_15(const double *A, double *L)
+{
+    memset(L, 0, UKF_N * UKF_N * sizeof(double));
+    for (int i = 0; i < UKF_N; ++i) {
+        for (int j = 0; j <= i; ++j) {
+            double sum = A[i * UKF_N + j];
+            for (int k = 0; k < j; ++k) {
+                sum -= L[i * UKF_N + k] * L[j * UKF_N + k];
+            }
+            if (i == j) {
+                if (!(sum > 0.0)) return 1;
+                L[i * UKF_N + j] = sqrt(sum);
+            } else {
+                L[i * UKF_N + j] = sum / L[j * UKF_N + j];
+            }
+        }
+    }
+    return 0;
+}
+
+void ins_ukf_sigma_points_c(
+    double scale,
+    const double *x_in,
+    const double *chol_in,
+    double *sigmas_out
+)
+{
+    memcpy(sigmas_out, x_in, 16 * sizeof(double));
+    for (int j = 0; j < UKF_N; ++j) {
+        double dx[UKF_N];
+        for (int k = 0; k < UKF_N; ++k) {
+            dx[k] = (k < j) ? 0.0 : (scale * chol_in[k * UKF_N + j]);
+        }
+        double dq_p[4], dq_m[4];
+        so3_exp_c(dx[6], dx[7], dx[8], dq_p);
+        dq_m[0] = dq_p[0]; dq_m[1] = -dq_p[1]; dq_m[2] = -dq_p[2]; dq_m[3] = -dq_p[3];
+
+        double *sp = sigmas_out + (1 + j) * 16;
+        double *sm = sigmas_out + (1 + UKF_N + j) * 16;
+        for (int k = 0; k < 6; ++k) {
+            sp[k] = x_in[k] + dx[k];
+            sm[k] = x_in[k] - dx[k];
+        }
+        quat_mul_norm_pos(x_in + 6, dq_p, sp + 6);
+        quat_mul_norm_pos(x_in + 6, dq_m, sm + 6);
+        for (int k = 0; k < 6; ++k) {
+            sp[10 + k] = x_in[10 + k] + dx[9 + k];
+            sm[10 + k] = x_in[10 + k] - dx[9 + k];
+        }
+    }
+}
+
+void ins_ukf_boxminus_batch_c(
+    int n_pts,
+    const double *sigmas,
+    const double *x_ref,
+    double *dx_out
+)
+{
+    for (int i = 0; i < n_pts; ++i) {
+        const double *si = sigmas + i * 16;
+        double *di = dx_out + i * UKF_N;
+        for (int k = 0; k < 6; ++k) di[k] = si[k] - x_ref[k];
+        so3_log_rel_c(si + 6, x_ref + 6, di + 6);
+        for (int k = 0; k < 6; ++k) di[9 + k] = si[10 + k] - x_ref[10 + k];
+    }
+}
+
+int ins_ukf_predict_stage1_c(
+    double t,
+    double dt,
+    double scale,
+    const double *wm,
+    const double *wc,
+    const double *x_in,
+    const double *chol_in,
+    const double *u,
+    const double *p_base,
+    const int *p_u_slots,
+    double *x_out,
+    double *p_out
+)
+{
+    double sigmas[UKF_NSIG * 16];
+    double sigmas_next[UKF_NSIG * 16];
+    double p_work[INS_P_LEN];
+    double y_buf[INS_Y_LEN];
+    double dx_buf[INS_N_STATE];
+
+    ins_ukf_sigma_points_c(scale, x_in, chol_in, sigmas);
+
+    memcpy(p_work, p_base, sizeof(p_work));
+    for (int j = 0; j < 6; ++j) p_work[p_u_slots[j]] = u[j];
+
+    const double half_dt = 0.5 * dt;
+    const double t_mid = t + half_dt;
+    for (int k = 0; k < 6; ++k) {
+        x_out[k] = 0.0;
+        x_out[10 + k] = 0.0;
+    }
+
+    for (int i = 0; i < UKF_NSIG; ++i) {
+        const double *xi = sigmas + i * 16;
+        double *oi = sigmas_next + i * 16;
+        memcpy(y_buf, xi, 16 * sizeof(double));
+        int rc = RocketModel_Navigation_StrapdownINS_derivative_rhs(t, y_buf, p_work, dx_buf);
+        if (rc != 0) return rc;
+        for (int k = 0; k < 16; ++k) y_buf[k] = xi[k] + half_dt * dx_buf[k];
+        rc = RocketModel_Navigation_StrapdownINS_derivative_rhs(t_mid, y_buf, p_work, dx_buf);
+        if (rc != 0) return rc;
+        for (int k = 0; k < 16; ++k) oi[k] = xi[k] + dt * dx_buf[k];
+        norm_quat_pos(oi + 6);
+
+        double wmi = wm[i];
+        for (int k = 0; k < 6; ++k) {
+            x_out[k] += wmi * oi[k];
+            x_out[10 + k] += wmi * oi[10 + k];
+        }
+    }
+
+    /* Iterative SO(3) Karcher mean */
+    double q_mean[4];
+    memcpy(q_mean, sigmas_next + 6, 4 * sizeof(double));
+    norm_quat_pos(q_mean);
+    for (int it = 0; it < 5; ++it) {
+        double dth_sum[3] = {0.0, 0.0, 0.0};
+        for (int i = 0; i < UKF_NSIG; ++i) {
+            double dth[3];
+            so3_log_rel_c(sigmas_next + i * 16 + 6, q_mean, dth);
+            double wmi = wm[i];
+            dth_sum[0] += wmi * dth[0];
+            dth_sum[1] += wmi * dth[1];
+            dth_sum[2] += wmi * dth[2];
+        }
+        double dq[4], q_next[4];
+        so3_exp_c(dth_sum[0], dth_sum[1], dth_sum[2], dq);
+        quat_mul_norm_pos(q_mean, dq, q_next);
+        memcpy(q_mean, q_next, 4 * sizeof(double));
+        if (dth_sum[0] * dth_sum[0] + dth_sum[1] * dth_sum[1] + dth_sum[2] * dth_sum[2] < 1e-24) {
+            break;
+        }
+    }
+    memcpy(x_out + 6, q_mean, 4 * sizeof(double));
+
+    /* Weighted sample covariance (upper triangle, then mirror) */
+    memset(p_out, 0, UKF_N * UKF_N * sizeof(double));
+    for (int i = 0; i < UKF_NSIG; ++i) {
+        const double *si = sigmas_next + i * 16;
+        double di[UKF_N];
+        for (int k = 0; k < 6; ++k) di[k] = si[k] - x_out[k];
+        so3_log_rel_c(si + 6, q_mean, di + 6);
+        for (int k = 0; k < 6; ++k) di[9 + k] = si[10 + k] - x_out[10 + k];
+
+        double wci = wc[i];
+        for (int r = 0; r < UKF_N; ++r) {
+            double wr = wci * di[r];
+            double *pr = p_out + r * UKF_N;
+            for (int c = r; c < UKF_N; ++c) {
+                pr[c] += wr * di[c];
+            }
+        }
+    }
+    for (int r = 0; r < UKF_N; ++r) {
+        for (int c = r + 1; c < UKF_N; ++c) {
+            p_out[c * UKF_N + r] = p_out[r * UKF_N + c];
+        }
+    }
+    return 0;
+}
+
+int ins_ukf_add_qd_and_chol_c(
+    double *p_io,
+    const double *gam_f,    /* [15*6] F-order from CasADi */
+    const double *q_u_diag, /* [6] */
+    double q_b_bg_dt,
+    double q_b_ba_dt,
+    double *chol_out
+)
+{
+    for (int r = 0; r < UKF_N; ++r) {
+        for (int c = r; c < UKF_N; ++c) {
+            double add = 0.0;
+            for (int k = 0; k < 6; ++k) {
+                add += gam_f[k * UKF_N + r] * q_u_diag[k] * gam_f[k * UKF_N + c];
+            }
+            p_io[r * UKF_N + c] += add;
+        }
+    }
+    p_io[9 * UKF_N + 9] += q_b_bg_dt;
+    p_io[10 * UKF_N + 10] += q_b_bg_dt;
+    p_io[11 * UKF_N + 11] += q_b_bg_dt;
+    p_io[12 * UKF_N + 12] += q_b_ba_dt;
+    p_io[13 * UKF_N + 13] += q_b_ba_dt;
+    p_io[14 * UKF_N + 14] += q_b_ba_dt;
+    /* Symmetrize */
+    for (int r = 0; r < UKF_N; ++r) {
+        for (int c = r + 1; c < UKF_N; ++c) {
+            double v = p_io[r * UKF_N + c];
+            p_io[c * UKF_N + r] = v;
+        }
+    }
+    return cholesky_15(p_io, chol_out);
 }
 
 int ins_step_rk2_batch_c(
@@ -144,7 +401,7 @@ def _build_casadi_gps_fn(casadi_path: Path, r_gps_slot: int, v_gps_slot: int) ->
 
 
 class RumocaINSBackend:
-    """Shared Rumoca-generated C99 ODE, C99 batch kernels, and CasADi AD Jacobian backend."""
+    """Shared Rumoca-generated C99 ODE, C99 batch/UKF kernels, and CasADi AD Jacobian backend."""
 
     def __init__(self, build_dir: Path = BUILD_DIR, compile_c_jac: bool = True) -> None:
         self.build_dir = Path(build_dir)
@@ -168,13 +425,11 @@ class RumocaINSBackend:
         self.rhs_ca: ca.Function = mod.rhs
         self.h_gps_ca: ca.Function = _build_casadi_gps_fn(casadi_path, self.r_gps_slot, self.v_gps_slot)
 
-        # Build CasADi AD discrete-step error-state Jacobians (Phi_15, Gamma_15) & H_6x15
         self.phi_gamma_fn, self.h_jac_fn = self._build_ad_functions()
         self._c_jac_lib = self._load_or_compile_c_jac() if compile_c_jac else None
         self._c_batch_lib = self._load_or_compile_c_batch() if compile_c_jac else None
         self._init_c_jac_buffers()
 
-        # Reusable buffers for fast C99 stepping
         self._p_work = self.plant.default_p.copy()
         self._p_ptr = self.plant.dptr(self._p_work)
         self._last_p_base: np.ndarray | None = None
@@ -270,8 +525,8 @@ class RumocaINSBackend:
         c_ins_dir = self.build_dir / "c_ins"
         ins_c = c_ins_dir / "RocketModel_Navigation_StrapdownINS_ode.c"
         c_dir = self.build_dir / "c_ins_batch"
-        c_path = c_dir / "ins_batch.c"
-        so_path = self.build_dir / "libins_batch.so"
+        c_path = c_dir / f"ins_batch_v{_INS_BATCH_VERSION}.c"
+        so_path = self.build_dir / f"libins_batch_v{_INS_BATCH_VERSION}.so"
         try:
             need_build = not so_path.exists()
             if not need_build and ins_c.exists():
@@ -302,6 +557,19 @@ class RumocaINSBackend:
                 ctypes.c_int, ctypes.c_int, dptr,
             ]
             lib.ins_h_gps_batch_c.restype = ctypes.c_int
+            lib.ins_ukf_sigma_points_c.argtypes = [ctypes.c_double, dptr, dptr, dptr]
+            lib.ins_ukf_sigma_points_c.restype = None
+            lib.ins_ukf_boxminus_batch_c.argtypes = [ctypes.c_int, dptr, dptr, dptr]
+            lib.ins_ukf_boxminus_batch_c.restype = None
+            lib.ins_ukf_predict_stage1_c.argtypes = [
+                ctypes.c_double, ctypes.c_double, ctypes.c_double,
+                dptr, dptr, dptr, dptr, dptr, dptr, iptr, dptr, dptr,
+            ]
+            lib.ins_ukf_predict_stage1_c.restype = ctypes.c_int
+            lib.ins_ukf_add_qd_and_chol_c.argtypes = [
+                dptr, dptr, dptr, ctypes.c_double, ctypes.c_double, dptr,
+            ]
+            lib.ins_ukf_add_qd_and_chol_c.restype = ctypes.c_int
             return lib
         except (OSError, subprocess.SubprocessError, AttributeError):
             return None

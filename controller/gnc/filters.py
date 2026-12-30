@@ -288,17 +288,34 @@ class ManifoldUKF(_BaseINSFilter):
         self._wm[0] = lam / (n + lam)
         self._wc[0] = lam / (n + lam) + (1.0 - alpha * alpha + beta)
         self._chol: np.ndarray | None = None
+        self._chol_buf = np.zeros((n, n), dtype=np.float64)
         self._dx_sig = np.zeros((2 * n + 1, n), dtype=np.float64)
         self._sigmas = np.empty((2 * n + 1, 16), dtype=np.float64)
         self._dtheta_buf = np.empty((2 * n + 1, 3), dtype=np.float64)
         self._dx_batch = np.empty((2 * n + 1, 15), dtype=np.float64)
+        self._p_ukf_out = np.empty((n, n), dtype=np.float64)
+        self._dptr = backend._dptr
 
     def _sigma_points(self) -> np.ndarray:
         chol = self._chol
         if chol is None:
             ps, chol = _ensure_psd_with_chol(self.P)
             self.P = ps
-            self._chol = chol
+            self._chol_buf[:] = chol
+            self._chol = self._chol_buf
+            chol = self._chol_buf
+
+        c_lib = self.backend._c_batch_lib
+        if c_lib is not None:
+            dptr = self._dptr
+            c_lib.ins_ukf_sigma_points_c(
+                self._scale,
+                self.x.ctypes.data_as(dptr),
+                chol.ctypes.data_as(dptr),
+                self._sigmas.ctypes.data_as(dptr),
+            )
+            return self._sigmas
+
         sqrt_p_t = (chol * self._scale).T
         dx = self._dx_sig
         dx[1:16] = sqrt_p_t
@@ -392,6 +409,16 @@ class ManifoldUKF(_BaseINSFilter):
 
     def _boxminus_batch(self, sigmas: np.ndarray, x_ref: np.ndarray) -> np.ndarray:
         out = self._dx_batch
+        c_lib = self.backend._c_batch_lib
+        if c_lib is not None:
+            dptr = self._dptr
+            c_lib.ins_ukf_boxminus_batch_c(
+                sigmas.shape[0],
+                sigmas.ctypes.data_as(dptr),
+                x_ref.ctypes.data_as(dptr),
+                out.ctypes.data_as(dptr),
+            )
+            return out
         out[:, 0:6] = sigmas[:, 0:6] - x_ref[0:6]
         self._so3_log_batch_into(sigmas[:, 6:10], x_ref[6:10], out[:, 6:9])
         out[:, 9:15] = sigmas[:, 10:16] - x_ref[10:16]
@@ -403,6 +430,54 @@ class ManifoldUKF(_BaseINSFilter):
         wm = imu.omega_meas_b
         u[0], u[1], u[2] = fm[0], fm[1], fm[2]
         u[3], u[4], u[5] = wm[0], wm[1], wm[2]
+
+        c_lib = self.backend._c_batch_lib
+        if c_lib is not None:
+            chol = self._chol
+            if chol is None:
+                ps, chol_new = _ensure_psd_with_chol(self.P)
+                self.P = ps
+                self._chol_buf[:] = chol_new
+                self._chol = self._chol_buf
+                chol = self._chol_buf
+            dptr = self._dptr
+            rc = c_lib.ins_ukf_predict_stage1_c(
+                float(t_s),
+                float(dt_s),
+                self._scale,
+                self._wm.ctypes.data_as(dptr),
+                self._wc.ctypes.data_as(dptr),
+                self.x.ctypes.data_as(dptr),
+                chol.ctypes.data_as(dptr),
+                u.ctypes.data_as(dptr),
+                self.p_base.ctypes.data_as(dptr),
+                self.backend._p_u_slots_c,
+                self._x_next.ctypes.data_as(dptr),
+                self._p_ukf_out.ctypes.data_as(dptr),
+            )
+            if rc != 0:
+                raise RuntimeError(f"ins_ukf_predict_stage1_c failed with {rc}")
+            _, gam = self.backend.phi_gamma_views(t_s, dt_s, self._x_next, u, self.p_base)
+            qd = self._fill_q_u_diag(dt_s, u)
+            dg = self._q_b_bg_dens * dt_s if dt_s > 0.0 else 0.0
+            da = self._q_b_ba_dens * dt_s if dt_s > 0.0 else 0.0
+            self.x[:] = self._x_next
+            chol_rc = c_lib.ins_ukf_add_qd_and_chol_c(
+                self._p_ukf_out.ctypes.data_as(dptr),
+                gam.ctypes.data_as(dptr),
+                qd.ctypes.data_as(dptr),
+                dg,
+                da,
+                self._chol_buf.ctypes.data_as(dptr),
+            )
+            if chol_rc == 0:
+                self.P[:] = self._p_ukf_out
+                self._chol = self._chol_buf
+            else:
+                self.P, chol_new = _ensure_psd_with_chol(self._p_ukf_out)
+                self._chol_buf[:] = chol_new
+                self._chol = self._chol_buf
+            return
 
         sigmas = self._sigma_points()
         sigmas_next = self.backend.step_rk2_batch(t_s, dt_s, sigmas, u, self.p_base)
@@ -442,5 +517,7 @@ class ManifoldUKF(_BaseINSFilter):
         k_gain = np.linalg.solve(p_zz, p_xz.T).T
         innov = z - z_mean
         self.x = boxplus(self.x, k_gain @ innov)
-        self.P, self._chol = _ensure_psd_with_chol(self.P - k_gain @ p_zz @ k_gain.T)
+        self.P, chol_new = _ensure_psd_with_chol(self.P - k_gain @ p_zz @ k_gain.T)
+        self._chol_buf[:] = chol_new
+        self._chol = self._chol_buf
         return innov
