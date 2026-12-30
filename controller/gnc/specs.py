@@ -2,7 +2,7 @@
 
 Truth-side TVC actuator, LN-200S IMU, and TR-2S LEO GPS models live in Modelica
 under ``RocketModel/Hardware/`` and are composed into
-``RocketModel.Plant.AutonomousRocketPlant``. This module holds only the shared
+``RocketModel.Plant.RocketPlant6DOF`` (compiled with ``enable_tvc/imu/gps = true``). This module holds only the shared
 nominal constants, sensor profile dataclasses, reading payloads, and lightweight
 kinematic helpers used by the flight software (G + N + C).
 """

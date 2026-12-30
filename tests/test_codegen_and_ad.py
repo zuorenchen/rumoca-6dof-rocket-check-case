@@ -35,28 +35,35 @@ def _load_mod(path: Path, name: str):
         ("RocketModel/Plant/PassiveBrick6DOF.mo", "RocketModel.Plant.PassiveBrick6DOF", 13),
         ("RocketModel/Plant/OrbitalSpacecraft6DOF.mo", "RocketModel.Plant.OrbitalSpacecraft6DOF", 13),
         ("RocketModel/Plant/RocketPyPlant6DOF.mo", "RocketModel.Plant.RocketPyPlant6DOF", 13),
-        ("RocketModel/Plant/AutonomousRocketPlant.mo", "RocketModel.Plant.AutonomousRocketPlant", 25),
+        (None, "RocketModel.Plant.RocketPlant6DOF_Autonomous", 25),
         ("RocketModel/Navigation/StrapdownINS.mo", "RocketModel.Navigation.StrapdownINS", 16),
     ],
 )
-def test_minimal_states_and_all_targets_compile(rel_mo: str, qname: str, expected_n_states: int) -> None:
+def test_minimal_states_and_all_targets_compile(
+    rel_mo: str | None, qname: str, expected_n_states: int
+) -> None:
+    from sim.py.build_plants import INLINE_SOURCES
+
     sess = rumoca.Session(roots=[str(MODELICA_ROOT)])
-    model = sess.load(str(MODELICA_ROOT / rel_mo), model=qname)
-    st = model.structure()
-    assert st.is_balanced and st.is_matched and st.n_algebraic_loops == 0
-    for tgt in ("c-ode", "casadi-ode", "jax-ode", "rust-fixed-ode"):
-        rendered = model.render(tgt)
-        assert len(rendered) > 1000
-    # Verify exact scalar state count via generated C header
     short = {
         "RocketPlant6DOF": "rocket",
         "PassiveSphere6DOF": "sphere",
         "PassiveBrick6DOF": "brick",
         "OrbitalSpacecraft6DOF": "orbital",
         "RocketPyPlant6DOF": "rocketpy",
-        "AutonomousRocketPlant": "autonomous_rocket",
+        "RocketPlant6DOF_Autonomous": "autonomous_rocket",
         "StrapdownINS": "ins",
     }[qname.split(".")[-1]]
+    if rel_mo is not None:
+        model = sess.load(str(MODELICA_ROOT / rel_mo), model=qname)
+    else:
+        model = sess.loads(INLINE_SOURCES[short], model=qname)
+    st = model.structure()
+    assert st.is_balanced and st.is_matched and st.n_algebraic_loops == 0
+    for tgt in ("c-ode", "casadi-ode", "jax-ode", "rust-fixed-ode"):
+        rendered = model.render(tgt)
+        assert len(rendered) > 1000
+    # Verify exact scalar state count via generated C header
     hdr = (BUILD_DIR / f"c_{short}" / f"{qname.replace('.', '_')}_ode.h").read_text()
     assert f"DERIVATIVE_LEN = {expected_n_states}" in hdr
 

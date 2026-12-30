@@ -18,7 +18,7 @@ PLANT_PREFIXES: dict[str, str] = {
     "brick": "RocketModel_Plant_PassiveBrick6DOF",
     "orbital": "RocketModel_Plant_OrbitalSpacecraft6DOF",
     "rocketpy": "RocketModel_Plant_RocketPyPlant6DOF",
-    "autonomous_rocket": "RocketModel_Plant_AutonomousRocketPlant",
+    "autonomous_rocket": "RocketModel_Plant_RocketPlant6DOF_Autonomous",
     "ins": "RocketModel_Navigation_StrapdownINS",
 }
 

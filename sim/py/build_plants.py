@@ -16,15 +16,27 @@ MODELICA_ROOT = REPO_ROOT
 BUILD_DIR = REPO_ROOT / "build"
 MANIFEST_PATH = BUILD_DIR / "plants_manifest.json"
 
-PLANTS = [
+AUTONOMOUS_ROCKET_SRC = """
+within RocketModel.Plant;
+model RocketPlant6DOF_Autonomous = RocketPlant6DOF(
+  enable_tvc = true,
+  enable_imu = true,
+  enable_gps = true) "25-state RocketPlant6DOF build with TVC, LN-200S IMU, and TR-2S GPS";
+"""
+
+PLANTS: list[tuple[str | None, str, str]] = [
     ("RocketModel/Plant/RocketPlant6DOF.mo", "RocketModel.Plant.RocketPlant6DOF", "rocket"),
     ("RocketModel/Plant/PassiveSphere6DOF.mo", "RocketModel.Plant.PassiveSphere6DOF", "sphere"),
     ("RocketModel/Plant/PassiveBrick6DOF.mo", "RocketModel.Plant.PassiveBrick6DOF", "brick"),
     ("RocketModel/Plant/OrbitalSpacecraft6DOF.mo", "RocketModel.Plant.OrbitalSpacecraft6DOF", "orbital"),
     ("RocketModel/Plant/RocketPyPlant6DOF.mo", "RocketModel.Plant.RocketPyPlant6DOF", "rocketpy"),
-    ("RocketModel/Plant/AutonomousRocketPlant.mo", "RocketModel.Plant.AutonomousRocketPlant", "autonomous_rocket"),
+    (None, "RocketModel.Plant.RocketPlant6DOF_Autonomous", "autonomous_rocket"),
     ("RocketModel/Navigation/StrapdownINS.mo", "RocketModel.Navigation.StrapdownINS", "ins"),
 ]
+
+INLINE_SOURCES: dict[str, str] = {
+    "autonomous_rocket": AUTONOMOUS_ROCKET_SRC,
+}
 
 
 def _parse_plant_dims(c_hdr: Path, jax_path: Path) -> dict[str, int]:
@@ -69,12 +81,14 @@ def build_all(only: set[str] | None = None) -> None:
     for rel_mo, qname, short in PLANTS:
         if only and short not in only:
             continue
-        mo_path = MODELICA_ROOT / rel_mo
         short_name = qname.split(".")[-1]
         print(f"[rumoca] Compiling {qname}")
         # Fresh Session per model avoids duplicate top-level Constants.mo caching in Rumoca 0.11.1.
         sess = rumoca.Session(roots=[str(MODELICA_ROOT)])
-        model = sess.load(str(mo_path), model=qname)
+        if rel_mo is not None:
+            model = sess.load(str(MODELICA_ROOT / rel_mo), model=qname)
+        else:
+            model = sess.loads(INLINE_SOURCES[short], model=qname)
         st = model.structure()
         print(f"         structure: {st}")
         assert st.is_balanced and st.is_matched and st.n_algebraic_loops == 0

@@ -28,6 +28,7 @@ To build the exact same static site locally into `build/site/index.html`, run `m
 
 ```text
 RocketModel/
+  model_hierarchy.md              Mermaid inheritance, composition, and call graph for all .mo modules
   Constants.mo                    WGS-84, spherical Earth, GEM-T1 Table 73 orbital, US76, & unit constants
   Math/Quat.mo                    Quaternion DCM/kinematics, Euler 3-2-1, LVLH DCM, symmetric 3×3 solve
   Environment/
@@ -52,14 +53,14 @@ RocketModel/
     StrapdownINS.mo               16-state IMU-origin strapdown INS + GNSS lever-arm observation model
   Plant/
     CoreRigidBody6DOF.mo          Shared 13-state rigid-body EOM with full symmetric 3×3 inertia
-    RigidBodyBase6DOF.mo          Shared atmospheric base (WGS-84/sphere, J2/1/r², US76, wind shear)
+    EarthAtmosphereBase6DOF.mo    Shared Earth-rotating geodesy, J2/1/r², NED/Euler, airspeed, & qbar base
+    RigidBodyBase6DOF.mo          Shared US76 + linear wind-shear base with diagonal inertia
     PassiveBodyBase6DOF.mo        Shared constant-mass isotropic-drag base
-    RocketPlant6DOF.mo            14-state variable-mass rocket plant (Atmos 17)
-    AutonomousRocketPlant.mo      25-state coupled rocket plant (Rocket + toggleable TVC, IMU, and GPS)
+    RocketPlant6DOF.mo            Unified rocket plant (14-state default; compile-time TVC/IMU/GPS switches → 25-state build)
     PassiveSphere6DOF.mo          13-state passive sphere (Atmos 01, 04–10)
     PassiveBrick6DOF.mo           13-state asymmetric brick with rotational damping (Atmos 02–03)
     OrbitalSpacecraft6DOF.mo      13-state orbital spacecraft plant (all 26 Orbit 02–11 cases)
-    RocketPyPlant6DOF.mo          13-state ECI/WGS-84/J2 ascent plant parameterized from RocketPy
+    RocketPyPlant6DOF.mo          13-state RocketPy ascent plant (tabulated env/wind, full 3×3 inertia, Barrowman)
 controller/
   staging_controller.{h,c}        External zero-delay staging state machine + CM handoff + wrench hook
   staging.py                      Python mirror of external zero-delay staging controller + CM handoff

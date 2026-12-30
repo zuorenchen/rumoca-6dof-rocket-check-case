@@ -1,10 +1,6 @@
 within RocketModel.Plant;
 model RocketPyPlant6DOF "13-state ECI/WGS-84/J2 6-DoF ascent plant parameterized from RocketPy Rocket & Environment"
-  extends CoreRigidBody6DOF;
-  import Constants = RocketModel.Constants;
-  import Quat = RocketModel.Math.Quat;
-  import GravityJ2 = RocketModel.Environment.GravityJ2;
-  import Geodesy = RocketModel.Environment.Geodesy;
+  extends EarthAtmosphereBase6DOF;
   import US76 = RocketModel.Environment.USStandardAtmosphere1976;
   import Tbl = RocketModel.Vehicle.Table1D;
   import BAero = RocketModel.Vehicle.BarrowmanAero;
@@ -62,11 +58,6 @@ model RocketPyPlant6DOF "13-state ECI/WGS-84/J2 6-DoF ascent plant parameterized
     end if;
     out := {T_val, P_val, rho_val, a_val, wn_val, we_val};
   end evalEnvAtmos;
-
-  // Geodesy & gravitation switches
-  parameter Real earth_omega = Constants.omega_e "Earth sidereal rotation rate [rad/s]";
-  parameter Real use_spherical_earth = 0.0 "0 = WGS-84 ellipsoid, 1 = spherical Earth";
-  parameter Real gravity_j2_scale = 1.0 "1 = J2 gravity, 0 = inverse-square 1/r^2";
 
   // Custom Environment altitude profile tables (64 uniform knots over [env_alt_min, env_alt_max])
   parameter Real use_custom_env = 0.0 "0 = US76 + zero wind, 1 = tabulated RocketPy Environment";
@@ -141,39 +132,17 @@ model RocketPyPlant6DOF "13-state ECI/WGS-84/J2 6-DoF ascent plant parameterized
   input Real M_aero_ext_by = 0.0 "Additive external aerodynamic moment M about CM in body frame [N*m]";
   input Real M_aero_ext_bz = 0.0 "Additive external aerodynamic moment N about CM in body frame [N*m]";
 
-  // Telemetry outputs (SI units)
-  output Real r_ecef[3] "ECEF position [m]";
-  output Real v_ned[3] "Earth-relative velocity in local NED [m/s]";
-  output Real lat_deg "Geodetic latitude [deg]";
-  output Real lon_deg "Geodetic longitude [deg]";
-  output Real alt_m "Geodetic altitude MSL [m]";
-  output Real local_grav_m_s2 "Local gravitation magnitude [m/s^2]";
-  output Real euler_rpy_deg[3] "3-2-1 Euler angles wrt NED {roll, pitch, yaw} [deg]";
-  output Real T_K "Ambient temperature [K]";
-  output Real P_Pa "Ambient pressure [Pa]";
-  output Real rho_kg_m3 "Ambient air density [kg/m^3]";
-  output Real a_sound_m_s "Speed of sound [m/s]";
-  output Real tas_m_s "True airspeed [m/s]";
-  output Real mach "Mach number";
-  output Real qbar_Pa "Dynamic pressure [Pa]";
+  // RocketPy-specific telemetry outputs (SI units; geodesy/atmos/air-data inherited from EarthAtmosphereBase6DOF)
   output Real alpha_deg "Total angle of attack [deg]";
   output Real v_rel_b_out[3] "Air-relative velocity in aerospace body frame [m/s]";
   output Real F_thrust_x "Net axial thrust [N]";
   output Real F_drag_nat_x "Native axial drag force along +x_b [N]";
-  output Real F_aero_b[3] "Total aerodynamic force in body frame (native + ext) [N]";
   output Real M_aero_cm_b[3] "Total aerodynamic moment about CM in body frame (native + ext) [N*m]";
   output Real mass_kg "Instantaneous total vehicle mass [kg]";
   output Real x_cm_wrt_cdm "Instantaneous CM offset wrt CDM along +x_b [m]";
 
 protected
-  Real lla[3];
-  Real C_in[3, 3];
-  Real C_nb[3, 3];
   Real env_out[6];
-  Real wind_ned[3];
-  Real wind_eci[3];
-  Real v_rel_eci[3];
-  Real v_rel_b[3];
   Real omega_e_b[3];
   Real omega_rel_b[3];
 
@@ -196,18 +165,7 @@ protected
   Real M_jet_b[3];
 
 equation
-  // 1. Geodesy & rotating-Earth kinematics
-  r_ecef = Geodesy.eciToECEFRate(r_eci, time, earth_omega);
-  lla = Geodesy.ecefToLLASelect(r_ecef, use_spherical_earth);
-  lat_deg = lla[1] * Constants.rad2deg;
-  lon_deg = lla[2] * Constants.rad2deg;
-  alt_m = lla[3];
-
-  C_in = Geodesy.nedToECIDCM(lla[1], lla[2] + earth_omega * time);
-  C_nb = transpose(C_in) * C_ib;
-  euler_rpy_deg = Quat.dcmToEuler321Deg(C_nb);
-
-  // 2. Atmosphere & wind (custom RocketPy Environment table with US76 fallback above env_alt_max)
+  // 1. Atmosphere & wind (custom RocketPy Environment table with US76 fallback above env_alt_max)
   env_out = evalEnvAtmos(
     use_custom_env,
     alt_m,
@@ -227,25 +185,14 @@ equation
   a_sound_m_s = env_out[4];
 
   wind_ned = {env_out[5], env_out[6], 0.0};
-  wind_eci = C_in * wind_ned;
-
-  v_ned = transpose(C_in) * Geodesy.airRelativeVelocityECIRate(r_eci, v_eci, earth_omega);
-  v_rel_eci = Geodesy.airRelativeVelocityECIRate(r_eci, v_eci, earth_omega) - wind_eci;
-  v_rel_b = transpose(C_ib) * v_rel_eci;
   v_rel_b_out = v_rel_b;
 
   omega_e_b = transpose(C_ib) * {0.0, 0.0, earth_omega};
   omega_rel_b = {omega_b[1] - omega_e_b[1], omega_b[2] - omega_e_b[2], omega_b[3] - omega_e_b[3]};
 
-  tas_m_s = sqrt(v_rel_b[1] * v_rel_b[1] + v_rel_b[2] * v_rel_b[2] + v_rel_b[3] * v_rel_b[3]);
   mach = safeMach(tas_m_s, a_sound_m_s);
-  qbar_Pa = 0.5 * rho_kg_m3 * tas_m_s * tas_m_s;
   v_lat_tot = sqrt(v_rel_b[2] * v_rel_b[2] + v_rel_b[3] * v_rel_b[3] + 1.0e-24);
   alpha_deg = atan2(v_lat_tot, v_rel_b[1]) * Constants.rad2deg;
-
-  // 3. J2 / inverse-square gravitation
-  g_eci = GravityJ2.accelECIModal(r_eci, Constants.mu, gravity_j2_scale);
-  local_grav_m_s2 = sqrt(g_eci[1] * g_eci[1] + g_eci[2] * g_eci[2] + g_eci[3] * g_eci[3]);
 
   // 4. Time-varying mass, CM, inertia tensor about CM, and propulsion
   mass_kg = Tbl.interp64(time, mot_t_min, mot_inv_dt, mot_mass_tab);

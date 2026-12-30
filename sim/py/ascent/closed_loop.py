@@ -1,4 +1,4 @@
-"""Closed-loop GNC ascent-to-orbit simulation driven by Modelica AutonomousRocketPlant."""
+"""Closed-loop GNC ascent-to-orbit simulation driven by Modelica RocketPlant6DOF (25-state build)."""
 
 from __future__ import annotations
 
@@ -108,10 +108,10 @@ def run_closed_loop_ascent_to_orbit(
     dt_orbit: float = 10.0,
     stop_on_impact: bool = True,
 ) -> dict[str, Any]:
-    """Run closed-loop GNC ascent (200 Hz RK4 on Modelica AutonomousRocketPlant) and 8 h orbit.
+    """Run closed-loop GNC ascent (200 Hz RK4 on Modelica RocketPlant6DOF (25-state)) and 8 h orbit.
 
     Truth-side TVC actuator dynamics, LN-200S IMU kinematics/errors/saturation, and TR-2S LEO GPS
-    kinematics/bias/noise all execute inside ``RocketModel.Plant.AutonomousRocketPlant``.
+    kinematics/bias/noise all execute inside ``RocketModel.Plant.RocketPlant6DOF (25-state)``.
     The full flight-software controller (G+N+C) executes in pure C99 via
     ``CAscentGNCController`` (``build/libgnc_controller.so``), while the integrator and loop
     control remain in Python.
@@ -471,7 +471,7 @@ def run_closed_loop_ascent_to_orbit(
         p_work[s_dcy] = float(cmd.delta_cmd_rad[0])
         p_work[s_dcz] = float(cmd.delta_cmd_rad[1])
 
-        # Single coupled 4th-order RK4 step on Modelica AutonomousRocketPlant (25 states, zero alloc)
+        # Single coupled 4th-order RK4 step on Modelica RocketPlant6DOF (25-state) (25 states, zero alloc)
         rhs_into_ptr(t, x, p_ptr, k1_ptr)
         np.multiply(k1, half_dt, out=x2)
         x2 += x

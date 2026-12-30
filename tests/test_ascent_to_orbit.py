@@ -1,4 +1,4 @@
-"""Verification tests for two-stage rocket ascent-to-orbit continuation and AutonomousRocketPlant."""
+"""Verification tests for two-stage rocket ascent-to-orbit continuation and 25-state RocketPlant6DOF."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def test_tvc_actuator_lpf_cone_clamp_and_wrench() -> None:
     y_fc = ap.y_slot("tvc_F_ctrl_b")
     y_mc = ap.y_slot("tvc_M_ctrl_b")
 
-    # Exact 5 Hz 1st-order LPF step response via RK4 on Modelica AutonomousRocketPlant
+    # Exact 5 Hz 1st-order LPF step response via RK4 on Modelica RocketPlant6DOF (25-state)
     p = ap.make_params(
         {
             "tvc.enabled": 1.0,
@@ -276,7 +276,7 @@ def test_mekf_and_ukf_consistency_short_segment() -> None:
 
 
 def test_closed_loop_circular_orbit_mekf() -> None:
-    """Closed-loop GNC with MEKF, Modelica AutonomousRocketPlant (TVC + LN-200S + TR-2S), achieves near-circular LEO."""
+    """Closed-loop GNC with MEKF, Modelica RocketPlant6DOF (25-state) (TVC + LN-200S + TR-2S), achieves near-circular LEO."""
     res = ato.run_closed_loop_ascent_to_orbit(nav_filter="mekf", target_alt_km=370.0, t_end=28800.0, seed=42)
     bo = res["burnout_elements"]
 
