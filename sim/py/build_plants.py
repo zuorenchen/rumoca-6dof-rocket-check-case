@@ -22,6 +22,7 @@ PLANTS = [
     ("RocketModel/Plant/PassiveBrick6DOF.mo", "RocketModel.Plant.PassiveBrick6DOF", "brick"),
     ("RocketModel/Plant/OrbitalSpacecraft6DOF.mo", "RocketModel.Plant.OrbitalSpacecraft6DOF", "orbital"),
     ("RocketModel/Plant/RocketPyPlant6DOF.mo", "RocketModel.Plant.RocketPyPlant6DOF", "rocketpy"),
+    ("RocketModel/Plant/AutonomousRocketPlant.mo", "RocketModel.Plant.AutonomousRocketPlant", "autonomous_rocket"),
     ("RocketModel/Navigation/StrapdownINS.mo", "RocketModel.Navigation.StrapdownINS", "ins"),
 ]
 

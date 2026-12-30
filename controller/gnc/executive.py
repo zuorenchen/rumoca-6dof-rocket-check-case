@@ -9,7 +9,7 @@ from controller.gnc.filters import ErrorStateMEKF, ManifoldUKF, _BaseINSFilter
 from controller.gnc.guidance import AscentGuidance, GuidanceConfig
 from controller.gnc.ins_backend import RumocaINSBackend
 from controller.gnc.manifold import GNCPhase, NavFilterKind, TVCCommand, quat_norm
-from sim.py.hardware import (
+from controller.gnc.specs import (
     DEFAULT_IMU_POS_VRS_M,
     G0_STD,
     LN200S_SPEC,

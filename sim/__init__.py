@@ -1,1 +1,1 @@
-"""Simulation infrastructure: C99 runners (`sim.c` sources) and Python runners/hardware (`sim.py`)."""
+"""Simulation infrastructure: C99 runners (`sim.c` sources) and Python runners (`sim.py`)."""

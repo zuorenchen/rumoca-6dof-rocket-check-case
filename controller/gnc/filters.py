@@ -8,7 +8,7 @@ import numpy as np
 
 from controller.gnc.ins_backend import RumocaINSBackend
 from controller.gnc.manifold import boxplus, quat_mul, quat_norm, so3_exp
-from sim.py.hardware import (
+from controller.gnc.specs import (
     LN200S_SPEC,
     TR2S_LEO_LV_SPEC,
     GPSReading,

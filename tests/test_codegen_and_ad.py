@@ -35,6 +35,7 @@ def _load_mod(path: Path, name: str):
         ("RocketModel/Plant/PassiveBrick6DOF.mo", "RocketModel.Plant.PassiveBrick6DOF", 13),
         ("RocketModel/Plant/OrbitalSpacecraft6DOF.mo", "RocketModel.Plant.OrbitalSpacecraft6DOF", 13),
         ("RocketModel/Plant/RocketPyPlant6DOF.mo", "RocketModel.Plant.RocketPyPlant6DOF", 13),
+        ("RocketModel/Plant/AutonomousRocketPlant.mo", "RocketModel.Plant.AutonomousRocketPlant", 25),
         ("RocketModel/Navigation/StrapdownINS.mo", "RocketModel.Navigation.StrapdownINS", 16),
     ],
 )
@@ -53,6 +54,7 @@ def test_minimal_states_and_all_targets_compile(rel_mo: str, qname: str, expecte
         "PassiveBrick6DOF": "brick",
         "OrbitalSpacecraft6DOF": "orbital",
         "RocketPyPlant6DOF": "rocketpy",
+        "AutonomousRocketPlant": "autonomous_rocket",
         "StrapdownINS": "ins",
     }[qname.split(".")[-1]]
     hdr = (BUILD_DIR / f"c_{short}" / f"{qname.replace('.', '_')}_ode.h").read_text()

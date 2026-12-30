@@ -1,1 +1,1 @@
-"""Python simulation plant builders, ctypes wrappers, hardware models, and trajectory runners."""
+"""Python simulation plant builders, ctypes wrappers, and trajectory runners."""

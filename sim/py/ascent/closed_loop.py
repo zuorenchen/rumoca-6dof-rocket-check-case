@@ -1,4 +1,4 @@
-"""Closed-loop GNC ascent-to-orbit simulation (200 Hz RK4 + TVC + IMU/GPS + 8 h orbit)."""
+"""Closed-loop GNC ascent-to-orbit simulation driven by Modelica AutonomousRocketPlant."""
 
 from __future__ import annotations
 
@@ -21,26 +21,23 @@ from controller.gnc import (
     boxminus,
     initial_imu_state_from_cm,
 )
-from sim.py.ascent.open_loop import orbital_elements_j2
-from sim.py.hardware import (
+from controller.gnc.specs import (
     DELTA_XCG_STAGE_M,
     LN200S_SPEC,
     S1_M_EMPTY,
     S1_M_FULL,
-    S1_THRUST_N,
     S2_M_EMPTY,
     S2_M_FULL,
-    S2_THRUST_N,
     TR2S_LEO_LV_SPEC,
-    GPSModel,
+    GPSReading,
     GPSSpec,
-    IMUModel,
+    IMUReading,
     IMUSpec,
-    TVCActuator,
-    TVCActuatorSpec,
     quat_to_dcm,
     sensor_lever_arm_b,
+    skew3,
 )
+from sim.py.ascent.open_loop import orbital_elements_j2
 from sim.py.ic_builder import J2_WGS84, MU_WGS84, RE_WGS84, build_eci_ic
 from sim.py.plant_wrapper import CPlant
 
@@ -64,6 +61,26 @@ def _quat_norm_pos(q: np.ndarray) -> np.ndarray:
     return q * inv
 
 
+def _build_calib_matrix(rng: np.random.Generator, sf_ppm: float, misalign_mrad: float) -> np.ndarray:
+    sf = rng.normal(0.0, sf_ppm * 1e-6, size=3)
+    ma = rng.normal(0.0, misalign_mrad * 1e-3, size=3)
+    return np.eye(3, dtype=np.float64) + np.diag(sf) + skew3(ma)
+
+
+def _gm_drive_scale(dt_s: float, tau_s: float, sigma: float) -> float:
+    """Return constant-drive scale ``w = scale * z`` matching exact discrete Gauss-Markov step."""
+    if dt_s <= 0.0 or tau_s <= 0.0 or sigma <= 0.0:
+        return 0.0
+    phi = math.exp(-dt_s / tau_s)
+    sig_step = sigma * math.sqrt(max(0.0, 1.0 - phi * phi))
+    denom = tau_s * (1.0 - phi)
+    return sig_step / denom if denom > 0.0 else 0.0
+
+
+def _in_blackout(t_s: float, windows: tuple[tuple[float, float], ...]) -> bool:
+    return any(t0 <= t_s <= t1 for t0, t1 in windows)
+
+
 def run_closed_loop_ascent_to_orbit(
     *,
     nav_filter: NavFilterKind = "mekf",
@@ -79,17 +96,28 @@ def run_closed_loop_ascent_to_orbit(
     gps_pos_vrs_m: tuple[float, float, float] = DEFAULT_GPS_POS_VRS_M,
     tvc_cutoff_hz: float = 5.0,
     tvc_max_gimbal_deg: float = 15.0,
+    enable_tvc: bool = True,
+    enable_imu: bool = True,
+    enable_gps: bool = True,
     gps_latency_s: float = 0.0,
     gps_blackout_windows: tuple[tuple[float, float], ...] = (),
     guidance_cfg: GuidanceConfig | None = None,
     control_gains: TVCControlGains | None = None,
     plant: CPlant | None = None,
+    ascent_plant: CPlant | None = None,
     ins_backend: RumocaINSBackend | None = None,
     log_decim: int = 20,
     dt_orbit: float = 10.0,
     stop_on_impact: bool = True,
 ) -> dict[str, Any]:
-    """Run closed-loop GNC ascent (200 Hz coupled RK4 + TVC + IMU/GPS) and 8 h orbit."""
+    """Run closed-loop GNC ascent (200 Hz RK4 on Modelica AutonomousRocketPlant) and 8 h orbit.
+
+    Truth-side TVC actuator dynamics, LN-200S IMU kinematics/errors/saturation, and TR-2S LEO GPS
+    kinematics/bias/noise all execute inside ``RocketModel.Plant.AutonomousRocketPlant``.
+    Only deterministic RNG noise draws and flight software (G+N+C) live in Python.
+    """
+    if ascent_plant is None:
+        ascent_plant = CPlant.from_build("autonomous_rocket")
     if plant is None:
         plant = CPlant.from_build("rocket")
     if ins_backend is None:
@@ -107,11 +135,22 @@ def run_closed_loop_ascent_to_orbit(
         latency_s=gps_latency_s,
         blackout_windows=gps_blackout_windows,
     )
-    tvc_spec = TVCActuatorSpec(cutoff_hz=tvc_cutoff_hz, max_gimbal_deg=tvc_max_gimbal_deg)
 
-    imu = IMUModel(imu_spec, seed=seed, enable_noise=enable_noise)
-    gps = GPSModel(gps_spec, seed=seed + 95, enable_noise=enable_noise)
-    actuator = TVCActuator(tvc_spec)
+    # Sample one-time hardware turn-on parameters (matching LN-200S / TR-2S RNG streams)
+    imu_rng = np.random.default_rng(seed)
+    gps_rng = np.random.default_rng(seed + 95)
+    if enable_noise:
+        b_g_turnon = imu_rng.normal(0.0, imu_spec.gyro_bias_repeat_rad_s, size=3)
+        b_a_turnon = imu_rng.normal(0.0, imu_spec.accel_bias_repeat_mps2, size=3)
+        m_g = _build_calib_matrix(imu_rng, imu_spec.gyro_sf_ppm, imu_spec.gyro_misalign_mrad)
+        m_a = _build_calib_matrix(imu_rng, imu_spec.accel_sf_ppm, imu_spec.accel_misalign_mrad)
+        b_pos_start = gps_rng.normal(0.0, gps_spec.pos_bias_sigma_m, size=3)
+    else:
+        b_g_turnon = np.zeros(3, dtype=np.float64)
+        b_a_turnon = np.zeros(3, dtype=np.float64)
+        m_g = np.eye(3, dtype=np.float64)
+        m_a = np.eye(3, dtype=np.float64)
+        b_pos_start = np.zeros(3, dtype=np.float64)
 
     if guidance_cfg is None:
         guidance_cfg = GuidanceConfig(target_alt_m=target_alt_km * 1e3)
@@ -128,7 +167,7 @@ def run_closed_loop_ascent_to_orbit(
         (0.0, 0.0, 0.0),
     )
     m0 = S1_M_FULL
-    p_base = plant.make_params(
+    p_base = ascent_plant.make_params(
         {
             "r_start": r0,
             "v_start": v0,
@@ -143,29 +182,101 @@ def run_closed_loop_ascent_to_orbit(
             "stage1_cmd": 1.0,
             "stage2_cmd": 0.0,
             "staged_cmd": 0.0,
-            "F_ctrl_bx": 0.0,
-            "F_ctrl_by": 0.0,
-            "F_ctrl_bz": 0.0,
-            "M_ctrl_bx": 0.0,
-            "M_ctrl_by": 0.0,
-            "M_ctrl_bz": 0.0,
+            "delta_cmd_y": 0.0,
+            "delta_cmd_z": 0.0,
+            "tvc.enabled": 1.0 if enable_tvc else 0.0,
+            "tvc.cutoff_hz": tvc_cutoff_hz,
+            "tvc.max_gimbal_deg": tvc_max_gimbal_deg,
+            "tvc.cone_clamp": 1.0,
+            "imu.enabled": 1.0 if enable_imu else 0.0,
+            "imu.pos_vrs_m": imu_pos_vrs_m,
+            "imu.C_sb": imu_spec.C_sb,
+            "imu.M_a": m_a,
+            "imu.M_g": m_g,
+            "imu.b_a_turnon": b_a_turnon,
+            "imu.b_g_turnon": b_g_turnon,
+            "imu.accel_bias_tau_s": imu_spec.accel_bias_tau_s,
+            "imu.gyro_bias_tau_s": imu_spec.gyro_bias_tau_s,
+            "imu.accel_range_mps2": imu_spec.accel_range_mps2,
+            "imu.gyro_range_rad_s": imu_spec.gyro_range_rad_s,
+            "gps.enabled": 1.0 if enable_gps else 0.0,
+            "gps.pos_vrs_m": gps_pos_vrs_m,
+            "gps.pos_bias_tau_s": gps_spec.pos_bias_tau_s,
+            "gps.b_pos_start": b_pos_start,
         }
     )
     p_work = p_base.copy()
-    p_ptr = plant.dptr(p_work)
-    s_s1 = plant.p_slot("stage1_cmd")
-    s_s2 = plant.p_slot("stage2_cmd")
-    s_st = plant.p_slot("staged_cmd")
-    s_fx = plant.p_slot("F_ctrl_bx")
-    s_fy = plant.p_slot("F_ctrl_by")
-    s_fz = plant.p_slot("F_ctrl_bz")
-    s_mx = plant.p_slot("M_ctrl_bx")
-    s_my = plant.p_slot("M_ctrl_by")
-    s_mz = plant.p_slot("M_ctrl_bz")
+    p_ptr = ascent_plant.dptr(p_work)
 
-    y_ftot = plant.y_slot("F_tot_b")
-    y_qbar = plant.y_slot("qbar_Pa")
-    y_alpha = plant.y_slot("alpha_deg")
+    # Dynamic parameter & input slots
+    s_s1 = ascent_plant.p_slot("stage1_cmd")
+    s_s2 = ascent_plant.p_slot("stage2_cmd")
+    s_st = ascent_plant.p_slot("staged_cmd")
+    s_dcy = ascent_plant.p_slot("delta_cmd_y")
+    s_dcz = ascent_plant.p_slot("delta_cmd_z")
+    s_na = (
+        ascent_plant.p_slot("imu_n_accel_sx"),
+        ascent_plant.p_slot("imu_n_accel_sy"),
+        ascent_plant.p_slot("imu_n_accel_sz"),
+    )
+    s_ng = (
+        ascent_plant.p_slot("imu_n_gyro_sx"),
+        ascent_plant.p_slot("imu_n_gyro_sy"),
+        ascent_plant.p_slot("imu_n_gyro_sz"),
+    )
+    s_wba = (
+        ascent_plant.p_slot("imu_w_ba_x"),
+        ascent_plant.p_slot("imu_w_ba_y"),
+        ascent_plant.p_slot("imu_w_ba_z"),
+    )
+    s_wbg = (
+        ascent_plant.p_slot("imu_w_bg_x"),
+        ascent_plant.p_slot("imu_w_bg_y"),
+        ascent_plant.p_slot("imu_w_bg_z"),
+    )
+    s_gnp = (
+        ascent_plant.p_slot("gps_n_pos_x"),
+        ascent_plant.p_slot("gps_n_pos_y"),
+        ascent_plant.p_slot("gps_n_pos_z"),
+    )
+    s_gnv = (
+        ascent_plant.p_slot("gps_n_vel_x"),
+        ascent_plant.p_slot("gps_n_vel_y"),
+        ascent_plant.p_slot("gps_n_vel_z"),
+    )
+    s_gwb = (
+        ascent_plant.p_slot("gps_w_bp_x"),
+        ascent_plant.p_slot("gps_w_bp_y"),
+        ascent_plant.p_slot("gps_w_bp_z"),
+    )
+
+    # Dynamic state & output slots
+    st_tvc = ascent_plant.y_slot("tvc.delta")
+    st_bg = ascent_plant.y_slot("imu.b_g_drift")
+    st_ba = ascent_plant.y_slot("imu.b_a_drift")
+    st_bp = ascent_plant.y_slot("gps.b_pos")
+    st_m = ascent_plant.y_slot("m")
+
+    y_qbar = ascent_plant.y_slot("qbar_Pa")
+    y_alpha = ascent_plant.y_slot("alpha_deg")
+    y_delta_eff = ascent_plant.y_slot("tvc_delta_eff")
+    y_imu_f = ascent_plant.y_slot("imu_f_meas_b")
+    y_imu_w = ascent_plant.y_slot("imu_omega_meas_b")
+    y_sat_a = ascent_plant.y_slot("imu_sat_accel")
+    y_sat_g = ascent_plant.y_slot("imu_sat_gyro")
+    y_bg_tot = ascent_plant.y_slot("imu_b_g_total")
+    y_ba_tot = ascent_plant.y_slot("imu_b_a_total")
+    y_gps_r = ascent_plant.y_slot("gps_r_meas_eci")
+    y_gps_v = ascent_plant.y_slot("gps_v_meas_eci")
+
+    # Initialize 25-state truth vector from Modelica plant
+    x = np.zeros(ascent_plant.n_state, dtype=np.float64)
+    x[0:3] = r0
+    x[3:6] = v0
+    x[6:10] = q0
+    x[10:13] = w0
+    x[st_m] = m0
+    x[st_bp : st_bp + 3] = b_pos_start
 
     x0_imu = initial_imu_state_from_cm(r0, v0, q0, w0, mass_kg=m0, imu_pos_vrs_m=imu_pos_vrs_m)
     gnc = AscentGNCController(
@@ -179,7 +290,6 @@ def run_closed_loop_ascent_to_orbit(
         dt_imu_s=dt_s,
     )
 
-    x = np.concatenate([r0, v0, q0, w0, [m0]])
     truth_phase = GNCPhase.S1_BURN
     truth_s1, truth_s2, truth_staged = 1.0, 0.0, 0.0
     truth_t_bo1: float | None = None
@@ -188,9 +298,16 @@ def run_closed_loop_ascent_to_orbit(
     burnout_state: np.ndarray | None = None
 
     gps_div = max(1, round(imu_spec.rate_hz / gps_spec.rate_hz))
-    alpha_half = math.exp(-tvc_spec.omega_rad_s * (0.5 * dt_s))
-    alpha_full = alpha_half * alpha_half
+    gps_dt = gps_div * dt_s
     max_ascent_steps = math.ceil(600.0 / dt_s)
+
+    # Precomputed noise scales
+    fs_imu = 1.0 / dt_s
+    imu_vrw_std = imu_spec.accel_vrw_mps2_sqrthz * math.sqrt(fs_imu)
+    imu_arw_std = imu_spec.gyro_arw_rad_s_sqrthz * math.sqrt(fs_imu)
+    imu_ba_scale = _gm_drive_scale(dt_s, imu_spec.accel_bias_tau_s, imu_spec.accel_bias_instab_mps2)
+    imu_bg_scale = _gm_drive_scale(dt_s, imu_spec.gyro_bias_tau_s, imu_spec.gyro_bias_instab_rad_s)
+    gps_bp_scale = _gm_drive_scale(gps_dt, gps_spec.pos_bias_tau_s, gps_spec.pos_bias_sigma_m)
 
     log_t: list[float] = []
     log_x: list[np.ndarray] = []
@@ -210,24 +327,16 @@ def run_closed_loop_ascent_to_orbit(
     max_aoa_deg = 0.0
     gems_peak_deg = 0.0
 
-    def _apply_truth_inputs(delta_rad: np.ndarray, mass_kg: float) -> tuple[np.ndarray, np.ndarray]:
-        thrust_n = S1_THRUST_N if truth_s1 > 0.5 else (S2_THRUST_N if truth_s2 > 0.5 else 0.0)
-        f_ctrl, m_ctrl = actuator.wrench(delta_rad, thrust_n, mass_kg, truth_staged > 0.5)
-        p_work[s_s1] = truth_s1
-        p_work[s_s2] = truth_s2
-        p_work[s_st] = truth_staged
-        p_work[s_fx], p_work[s_fy], p_work[s_fz] = f_ctrl[0], f_ctrl[1], f_ctrl[2]
-        p_work[s_mx], p_work[s_my], p_work[s_mz] = m_ctrl[0], m_ctrl[1], m_ctrl[2]
-        return f_ctrl, m_ctrl
-
-    t_wall0 = time.perf_counter()
-    t_ascent0 = t_wall0
-    impacted_ascent = False
-    t_impact: float | None = None
+    def _pack_14_state(x_full: np.ndarray) -> np.ndarray:
+        out = np.empty(14, dtype=np.float64)
+        out[0:13] = x_full[0:13]
+        out[13] = x_full[st_m]
+        return out
 
     def _log_snapshot(
         t_snap: float,
         x_snap: np.ndarray,
+        y_snap: np.ndarray,
         phase_snap: GNCPhase,
         staged_snap: bool,
         cmd_snap: Any,
@@ -236,18 +345,18 @@ def run_closed_loop_ascent_to_orbit(
         aoa_snap: float,
     ) -> None:
         c_ib = quat_to_dcm(x_snap[6:10])
-        r_imu_b = sensor_lever_arm_b(imu_pos_vrs_m, float(x_snap[13]), staged_snap)
+        r_imu_b = sensor_lever_arm_b(imu_pos_vrs_m, float(x_snap[st_m]), staged_snap)
         x_true_imu = np.concatenate(
             [
                 x_snap[0:3] + c_ib @ r_imu_b,
                 x_snap[3:6] + c_ib @ _cross3(x_snap[10:13], r_imu_b),
                 _quat_norm_pos(x_snap[6:10]),
-                imu.gyro_bias_total,
-                imu.accel_bias_total,
+                y_snap[y_bg_tot : y_bg_tot + 3],
+                y_snap[y_ba_tot : y_ba_tot + 3],
             ]
         )
         log_t.append(t_snap)
-        log_x.append(x_snap.copy())
+        log_x.append(_pack_14_state(x_snap))
         log_phase.append(int(phase_snap))
         log_delta_cmd.append(cmd_snap.delta_cmd_rad.copy())
         log_delta_act.append(delta_snap.copy())
@@ -257,14 +366,51 @@ def run_closed_loop_ascent_to_orbit(
         log_nav_err.append(boxminus(gnc.nav.x, x_true_imu))
         log_nav_sig.append(np.sqrt(np.maximum(np.diag(gnc.nav.P), 0.0)))
 
+    def _set_vec3(slots: tuple[int, int, int], val: np.ndarray) -> None:
+        p_work[slots[0]] = val[0]
+        p_work[slots[1]] = val[1]
+        p_work[slots[2]] = val[2]
+
+    t_wall0 = time.perf_counter()
+    t_ascent0 = t_wall0
+    impacted_ascent = False
+    t_impact: float | None = None
+
     # Initial t = 0 sensor sample & command (zero-dt initialization)
-    _apply_truth_inputs(actuator.delta, float(x[13]))
-    dx0 = plant.rhs_ptr(0.0, x, p_ptr)
-    y0 = plant.refresh_ptr(0.0, x, p_ptr)
-    imu_r0 = imu.sample(0.0, y0[y_ftot : y_ftot + 3].copy(), float(x[13]), x[10:13], dx0[10:13], False, dt_s=0.0)
-    gps_r0 = gps.sample(0.0, x[0:3], x[3:6], x[6:10], x[10:13], float(x[13]), False)
+    if enable_noise:
+        _set_vec3(s_na, imu_rng.normal(0.0, imu_vrw_std, size=3))
+        _set_vec3(s_ng, imu_rng.normal(0.0, imu_arw_std, size=3))
+        _set_vec3(s_gnp, gps_rng.normal(0.0, gps_spec.pos_noise_m, size=3))
+        _set_vec3(s_gnv, gps_rng.normal(0.0, gps_spec.vel_noise_mps, size=3))
+    y0 = ascent_plant.refresh_ptr(0.0, x, p_ptr)
+    imu_r0 = IMUReading(
+        t_s=0.0,
+        f_meas_b=y0[y_imu_f : y_imu_f + 3].copy(),
+        omega_meas_b=y0[y_imu_w : y_imu_w + 3].copy(),
+        saturated_accel=bool(y0[y_sat_a] > 0.5),
+        saturated_gyro=bool(y0[y_sat_g] > 0.5),
+    )
+    gps_r0 = GPSReading(
+        t_s=-gps_spec.latency_s,
+        r_gps_eci=y0[y_gps_r : y_gps_r + 3].copy(),
+        v_gps_eci=y0[y_gps_v : y_gps_v + 3].copy(),
+        valid=not _in_blackout(0.0, gps_spec.blackout_windows),
+    )
     cmd = gnc.step(0.0, imu_r0, gps_r0)
-    _log_snapshot(0.0, x, truth_phase, False, cmd, actuator.delta, float(y0[y_qbar]) * 1e-3, float(y0[y_alpha]))
+    _log_snapshot(
+        0.0,
+        x,
+        y0,
+        truth_phase,
+        False,
+        cmd,
+        y0[y_delta_eff : y_delta_eff + 2].copy(),
+        float(y0[y_qbar]) * 1e-3,
+        float(y0[y_alpha]),
+    )
+
+    x_mid_sample = np.empty(ascent_plant.n_state, dtype=np.float64)
+    zeros3 = np.zeros(3, dtype=np.float64)
 
     for k in range(max_ascent_steps):
         t = k * dt_s
@@ -278,84 +424,138 @@ def run_closed_loop_ascent_to_orbit(
             c_ib = quat_to_dcm(x[6:10])
             x[0:3] += c_ib @ dx_fwd
             x[3:6] += c_ib @ _cross3(x[10:13], dx_fwd)
-            x[13] = S2_M_FULL
+            x[st_m] = S2_M_FULL
+            x[st_tvc : st_tvc + 2] = 0.0
             truth_s1, truth_s2, truth_staged = 0.0, 1.0, 1.0
             truth_phase = GNCPhase.S2_BURN
-            actuator.reset()
 
-        staged_interval = truth_staged > 0.5
+        # Update piecewise-constant Gauss-Markov bias driving rates inside Modelica
+        if enable_noise:
+            _set_vec3(s_wbg, imu_rng.normal(0.0, imu_bg_scale, size=3))
+            _set_vec3(s_wba, imu_rng.normal(0.0, imu_ba_scale, size=3))
+            if k % gps_div == 0:
+                _set_vec3(s_gwb, gps_rng.normal(0.0, gps_bp_scale, size=3))
+        else:
+            _set_vec3(s_wbg, zeros3)
+            _set_vec3(s_wba, zeros3)
+            _set_vec3(s_gwb, zeros3)
 
-        # Coupled 4th-order RK4 step for RocketPlant6DOF + exact ZOH 5 Hz LPF TVC actuator
-        cmd_sat = actuator.clamp_angles(cmd.delta_cmd_rad)
-        d0 = actuator.delta
-        dm = actuator.clamp_angles(cmd_sat + (d0 - cmd_sat) * alpha_half)
-        d1 = actuator.clamp_angles(cmd_sat + (d0 - cmd_sat) * alpha_full)
+        # Apply flight-software commands to Modelica plant inputs
+        p_work[s_s1] = truth_s1
+        p_work[s_s2] = truth_s2
+        p_work[s_st] = truth_staged
+        p_work[s_dcy] = float(cmd.delta_cmd_rad[0])
+        p_work[s_dcz] = float(cmd.delta_cmd_rad[1])
 
-        _apply_truth_inputs(d0, float(x[13]))
-        k1 = plant.rhs_ptr(t, x, p_ptr)
+        # Single coupled 4th-order RK4 step on Modelica AutonomousRocketPlant (25 states)
+        k1 = ascent_plant.rhs_ptr(t, x, p_ptr)
         x2 = x + 0.5 * dt_s * k1
-        _apply_truth_inputs(dm, float(x2[13]))
-        k2 = plant.rhs_ptr(t_mid, x2, p_ptr)
+        k2 = ascent_plant.rhs_ptr(t_mid, x2, p_ptr)
         x3 = x + 0.5 * dt_s * k2
-        _apply_truth_inputs(dm, float(x3[13]))
-        k3 = plant.rhs_ptr(t_mid, x3, p_ptr)
-        # Midpoint non-gravitational force & aero telemetry match LN-200S Δv/Δθ over [t, t_next]
-        y_mid = plant.refresh_ptr(t_mid, x3, p_ptr)
-        f_mid_b = y_mid[y_ftot : y_ftot + 3].copy()
-        qbar_kpa = float(y_mid[y_qbar]) * 1e-3
-        aoa_deg = float(y_mid[y_alpha])
+        k3 = ascent_plant.rhs_ptr(t_mid, x3, p_ptr)
         x4 = x + dt_s * k3
-        _apply_truth_inputs(d1, float(x4[13]))
-        k4 = plant.rhs_ptr(t_next, x4, p_ptr)
+        k4 = ascent_plant.rhs_ptr(t_next, x4, p_ptr)
 
         x = x + (dt_s / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
         x[6:10] = _quat_norm_pos(x[6:10])
-        actuator.delta = d1
 
-        # Sample IMU (200 Hz, interval-averaged over [t, t_next]) & GPS (5 Hz at t_next)
-        imu_r = imu.sample(t_next, f_mid_b, float(x3[13]), x3[10:13], k3[10:13], staged_interval, dt_s=dt_s)
-        if imu_r.saturated_accel:
+        # Sample IMU (200 Hz, midpoint dynamics with updated t_next biases) directly from Modelica
+        if enable_noise:
+            _set_vec3(s_na, imu_rng.normal(0.0, imu_vrw_std, size=3))
+            _set_vec3(s_ng, imu_rng.normal(0.0, imu_arw_std, size=3))
+        else:
+            _set_vec3(s_na, zeros3)
+            _set_vec3(s_ng, zeros3)
+        x_mid_sample[:] = x3
+        x_mid_sample[st_bg : st_bg + 3] = x[st_bg : st_bg + 3]
+        x_mid_sample[st_ba : st_ba + 3] = x[st_ba : st_ba + 3]
+        y_mid = ascent_plant.refresh_ptr(t_mid, x_mid_sample, p_ptr)
+        qbar_kpa = float(y_mid[y_qbar]) * 1e-3
+        aoa_deg = float(y_mid[y_alpha])
+        sat_a = bool(y_mid[y_sat_a] > 0.5)
+        sat_g = bool(y_mid[y_sat_g] > 0.5)
+        imu_r = IMUReading(
+            t_s=t_next,
+            f_meas_b=y_mid[y_imu_f : y_imu_f + 3].copy(),
+            omega_meas_b=y_mid[y_imu_w : y_imu_w + 3].copy(),
+            saturated_accel=sat_a,
+            saturated_gyro=sat_g,
+        )
+        if sat_a:
             sat_accel_count += 1
-        if imu_r.saturated_gyro:
+        if sat_g:
             sat_gyro_count += 1
 
         # Truth-side solid grain depletion burnout at t_next
         burnout_s2_now = False
-        if truth_phase == GNCPhase.S1_BURN and x[13] <= S1_M_EMPTY:
-            x[13] = S1_M_EMPTY
+        if truth_phase == GNCPhase.S1_BURN and x[st_m] <= S1_M_EMPTY:
+            x[st_m] = S1_M_EMPTY
+            x[st_tvc : st_tvc + 2] = 0.0
             truth_s1 = 0.0
             truth_t_bo1 = t_next
             truth_phase = GNCPhase.COAST
-            actuator.reset()
-        elif truth_phase == GNCPhase.S2_BURN and x[13] <= S2_M_EMPTY:
-            x[13] = S2_M_EMPTY
+        elif truth_phase == GNCPhase.S2_BURN and x[st_m] <= S2_M_EMPTY:
+            x[st_m] = S2_M_EMPTY
+            x[st_tvc : st_tvc + 2] = 0.0
             truth_s2 = 0.0
             truth_t_bo2 = t_next
             truth_phase = GNCPhase.ORBIT
-            burnout_state = x.copy()
-            actuator.reset()
+            burnout_state = _pack_14_state(x)
             burnout_s2_now = True
 
         staged_end = truth_staged > 0.5
-        gps_r = (
-            gps.sample(t_next, x[0:3], x[3:6], x[6:10], x[10:13], float(x[13]), staged_end)
-            if ((k + 1) % gps_div == 0)
-            else None
-        )
+        need_gps = (k + 1) % gps_div == 0
+        need_log = ((k + 1) % log_decim == 0) or burnout_s2_now
+
+        y_end: np.ndarray | None = None
+        if need_gps or need_log:
+            if need_gps and enable_noise:
+                _set_vec3(s_gnp, gps_rng.normal(0.0, gps_spec.pos_noise_m, size=3))
+                _set_vec3(s_gnv, gps_rng.normal(0.0, gps_spec.vel_noise_mps, size=3))
+            elif need_gps:
+                _set_vec3(s_gnp, zeros3)
+                _set_vec3(s_gnv, zeros3)
+            p_work[s_s1] = truth_s1
+            p_work[s_s2] = truth_s2
+            p_work[s_st] = truth_staged
+            y_end = ascent_plant.refresh_ptr(t_next, x, p_ptr)
+
+        if need_gps:
+            assert y_end is not None
+            gps_r: GPSReading | None = GPSReading(
+                t_s=float(t_next - gps_spec.latency_s),
+                r_gps_eci=y_end[y_gps_r : y_gps_r + 3].copy(),
+                v_gps_eci=y_end[y_gps_v : y_gps_v + 3].copy(),
+                valid=not _in_blackout(t_next, gps_spec.blackout_windows),
+            )
+        else:
+            gps_r = None
 
         # Flight software step at t_next (consumes ONLY sensor readings)
         cmd = gnc.step(t_next, imu_r, gps_r)
 
-        # Track peak diagnostics
-        tvc_mag_deg = math.degrees(math.hypot(float(actuator.delta[0]), float(actuator.delta[1])))
+        # Track peak diagnostics (read achieved TVC deflection from Modelica output)
+        delta_eff_now = y_end[y_delta_eff : y_delta_eff + 2] if y_end is not None else x[st_tvc : st_tvc + 2]
+        tvc_mag_deg = math.degrees(math.hypot(float(delta_eff_now[0]), float(delta_eff_now[1])))
         max_tvc_deg = max(max_tvc_deg, tvc_mag_deg)
         max_qbar_kpa = max(max_qbar_kpa, qbar_kpa)
         if truth_phase == GNCPhase.S1_BURN and t_next > 10.0 and abs(aoa_deg) > max_aoa_deg:
             max_aoa_deg = abs(aoa_deg)
         gems_peak_deg = max(gems_peak_deg, abs(math.degrees(cmd.psi_gems_rad)))
 
-        if ((k + 1) % log_decim == 0) or burnout_s2_now:
-            _log_snapshot(t_next, x, truth_phase, staged_end, cmd, actuator.delta, qbar_kpa, aoa_deg)
+        if need_log:
+            assert y_end is not None
+            _log_snapshot(
+                t_next,
+                x,
+                y_end,
+                truth_phase,
+                staged_end,
+                cmd,
+                y_end[y_delta_eff : y_delta_eff + 2],
+                qbar_kpa,
+                aoa_deg,
+            )
 
         if burnout_s2_now:
             break
@@ -373,16 +573,35 @@ def run_closed_loop_ascent_to_orbit(
     nav_err = np.vstack(log_nav_err)
     nav_sig = np.vstack(log_nav_sig)
 
-    # Long-horizon 8 h orbital continuation via DOP853 on unmodified RocketPlant6DOF
+    # Long-horizon 8 h orbital continuation via DOP853 on unmodified 14-state RocketPlant6DOF
     impacted = impacted_ascent
     t_orb_arr = np.empty(0, dtype=np.float64)
     x_orb_arr = np.empty((0, 14), dtype=np.float64)
     orbit_solve_s = 0.0
     if burnout_state is not None and not impacted_ascent and t_asc[-1] < t_end:
-        p_orb = p_base.copy()
-        p_orb[s_s1], p_orb[s_s2], p_orb[s_st] = 0.0, 0.0, 1.0
-        p_orb[s_fx] = p_orb[s_fy] = p_orb[s_fz] = 0.0
-        p_orb[s_mx] = p_orb[s_my] = p_orb[s_mz] = 0.0
+        p_orb = plant.make_params(
+            {
+                "r_start": r0,
+                "v_start": v0,
+                "q_start": q0,
+                "omega_start": w0,
+                "m_start": m0,
+                "k_jet": 0.5,
+                "qnorm_gain": 0.0,
+                "use_smooth_aero": 0.0,
+                "wind_e0_mps": wind_e0_mps,
+                "wind_n0_mps": wind_n0_mps,
+                "stage1_cmd": 0.0,
+                "stage2_cmd": 0.0,
+                "staged_cmd": 1.0,
+                "F_ctrl_bx": 0.0,
+                "F_ctrl_by": 0.0,
+                "F_ctrl_bz": 0.0,
+                "M_ctrl_bx": 0.0,
+                "M_ctrl_by": 0.0,
+                "M_ctrl_bz": 0.0,
+            }
+        )
         events: list[Any] = []
         if stop_on_impact:
             def impact_ev(t_ev: float, x_ev: np.ndarray) -> float:

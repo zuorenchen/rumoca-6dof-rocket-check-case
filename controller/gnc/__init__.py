@@ -32,7 +32,7 @@ from controller.gnc.manifold import (
     so3_exp,
     so3_log,
 )
-from sim.py.hardware import DEFAULT_GPS_POS_VRS_M, DEFAULT_IMU_POS_VRS_M
+from controller.gnc.specs import DEFAULT_GPS_POS_VRS_M, DEFAULT_IMU_POS_VRS_M
 
 __all__ = [
     "DEFAULT_GPS_POS_VRS_M",

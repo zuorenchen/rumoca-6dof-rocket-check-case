@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from sim.py.hardware import inertia_yy_kgm2, nozzle_lever_arm_m, quat_to_dcm
+from controller.gnc.specs import inertia_yy_kgm2, nozzle_lever_arm_m, quat_to_dcm
 
 
 @dataclass(frozen=True)

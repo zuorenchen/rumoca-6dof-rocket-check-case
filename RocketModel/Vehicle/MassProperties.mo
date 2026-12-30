@@ -79,4 +79,40 @@ package MassProperties "Linear stage-wise mass, inertia, and CM shift from twost
     xcg2 := s2_xcg_empty + (s2_xcg_full - s2_xcg_empty) * f2;
     dxcg_fwd := if staged_cmd > 0.5 then s2_xmrc - xcg2 else s1_xmrc - xcg1;
   end cmWrtMrcX;
+
+  function cmXVrs "Clamped longitudinal CM station aft of nose [m] (VRS +X aft)"
+    input Real m;
+    input Real staged_cmd;
+    output Real x_cm;
+  protected
+    Real f1_raw; Real f2_raw;
+    Real f1; Real f2;
+    Real xcg1; Real xcg2;
+  algorithm
+    f1_raw := (m - s1_m_empty) / (s1_m_full - s1_m_empty);
+    f2_raw := (m - s2_m_empty) / (s2_m_full - s2_m_empty);
+    f1 := min(max(f1_raw, 0.0), 1.0);
+    f2 := min(max(f2_raw, 0.0), 1.0);
+    xcg1 := s1_xcg_empty + (s1_xcg_full - s1_xcg_empty) * f1;
+    xcg2 := s2_xcg_empty + (s2_xcg_full - s2_xcg_empty) * f2;
+    x_cm := if staged_cmd > 0.5 then xcg2 else xcg1;
+  end cmXVrs;
+
+  function inertiaYY "Clamped transverse moment of inertia Iyy = Izz [kg*m^2]"
+    input Real m;
+    input Real staged_cmd;
+    output Real iyy;
+  protected
+    Real f1_raw; Real f2_raw;
+    Real f1; Real f2;
+    Real iyy1; Real iyy2;
+  algorithm
+    f1_raw := (m - s1_m_empty) / (s1_m_full - s1_m_empty);
+    f2_raw := (m - s2_m_empty) / (s2_m_full - s2_m_empty);
+    f1 := min(max(f1_raw, 0.0), 1.0);
+    f2 := min(max(f2_raw, 0.0), 1.0);
+    iyy1 := s1_iyy_empty + (s1_iyy_full - s1_iyy_empty) * f1;
+    iyy2 := s2_iyy_empty + (s2_iyy_full - s2_iyy_empty) * f2;
+    iyy := if staged_cmd > 0.5 then iyy2 else iyy1;
+  end inertiaYY;
 end MassProperties;

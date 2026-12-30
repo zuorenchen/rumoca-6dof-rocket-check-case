@@ -44,6 +44,10 @@ RocketModel/
     Aero.mo                       1-D clamped lookup tables (twostage_aero.dml) + smooth surrogate mode
     Table1D.mo                    AD-safe clamped 1-D uniform-grid lookup tables (32 / 64 / 128 knots)
     BarrowmanAero.mo              Parameterized Mach drag + multi-surface Barrowman lifting/fin aerodynamics
+  Hardware/
+    TVCActuator.mo                Toggleable 2-state 5 Hz / ±15° TVC nozzle actuator (cone/box clamp + wrench)
+    IMUSensor.mo                  Toggleable LN-200S IMU (lever arm, 6 bias drift states, cal matrix, saturation)
+    GPSSensor.mo                  Toggleable TR-2S LEO GPS (lever arm, 3 position bias states, noise inputs)
   Navigation/
     StrapdownINS.mo               16-state IMU-origin strapdown INS + GNSS lever-arm observation model
   Plant/
@@ -51,6 +55,7 @@ RocketModel/
     RigidBodyBase6DOF.mo          Shared atmospheric base (WGS-84/sphere, J2/1/r², US76, wind shear)
     PassiveBodyBase6DOF.mo        Shared constant-mass isotropic-drag base
     RocketPlant6DOF.mo            14-state variable-mass rocket plant (Atmos 17)
+    AutonomousRocketPlant.mo      25-state coupled rocket plant (Rocket + toggleable TVC, IMU, and GPS)
     PassiveSphere6DOF.mo          13-state passive sphere (Atmos 01, 04–10)
     PassiveBrick6DOF.mo           13-state asymmetric brick with rotational damping (Atmos 02–03)
     OrbitalSpacecraft6DOF.mo      13-state orbital spacecraft plant (all 26 Orbit 02–11 cases)
@@ -58,7 +63,7 @@ RocketModel/
 controller/
   staging_controller.{h,c}        External zero-delay staging state machine + CM handoff + wrench hook
   staging.py                      Python mirror of external zero-delay staging controller + CM handoff
-  gnc/                            Modular closed-loop TVC GNC package (manifold, ins_backend, filters, guidance, attitude, executive)
+  gnc/                            Modular closed-loop TVC GNC package (specs, manifold, ins_backend, filters, guidance, attitude, executive)
 sim/
   c/
     dopri5.h                      Generic header-only Dormand-Prince 5(4) FSAL adaptive stepper
@@ -68,7 +73,6 @@ sim/
     build_plants.py               Compiles .mo plants via Rumoca into C99, CasADi, JAX, .so libs & manifest JSON
     plant_wrapper.py              ctypes wrapper with dynamic y_slot/p_slot lookup
     ic_builder.py                 Converts geodetic/NED/LVLH ICs (incl. 2-3-1) to J2000 ECI SI state
-    hardware.py                   5 Hz / ±15° TVC actuator, LN-200S IMU, and TR-2S LEO GPS sensor models
     run_nesc.py                   Runs Atmos 01–10, 17, and Orbit 02–11 via DOP853 (exact pulse segments)
     ascent/                       8 h ascent-to-orbit package (open_loop, closed_loop, plots, cli)
 validation/

@@ -18,6 +18,7 @@ PLANT_PREFIXES: dict[str, str] = {
     "brick": "RocketModel_Plant_PassiveBrick6DOF",
     "orbital": "RocketModel_Plant_OrbitalSpacecraft6DOF",
     "rocketpy": "RocketModel_Plant_RocketPyPlant6DOF",
+    "autonomous_rocket": "RocketModel_Plant_AutonomousRocketPlant",
     "ins": "RocketModel_Navigation_StrapdownINS",
 }
 
@@ -101,7 +102,7 @@ class CPlant:
         p = self.default_p.copy()
         for k, v in overrides.items():
             idx = self.p_slot(k)
-            arr = np.atleast_1d(np.asarray(v, dtype=np.float64))
+            arr = np.atleast_1d(np.asarray(v, dtype=np.float64)).ravel()
             p[idx : idx + arr.size] = arr
         rc = self._init_params(p.ctypes.data_as(self._dptr))
         if rc != 0:

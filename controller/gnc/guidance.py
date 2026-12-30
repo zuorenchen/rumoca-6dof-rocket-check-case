@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from controller.gnc.manifold import GNCPhase
-from sim.py.hardware import (
+from controller.gnc.specs import (
     G0_STD,
     S1_BURN_S,
     S2_BURN_S,
