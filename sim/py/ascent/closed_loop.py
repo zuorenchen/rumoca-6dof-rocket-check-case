@@ -12,12 +12,10 @@ from scipy.integrate import solve_ivp
 from controller.gnc import (
     DEFAULT_GPS_POS_VRS_M,
     DEFAULT_IMU_POS_VRS_M,
-    AscentGNCController,
     CAscentGNCController,
     GNCPhase,
     GuidanceConfig,
     NavFilterKind,
-    RumocaINSBackend,
     TVCControlGains,
     boxminus,
     initial_imu_state_from_cm,
@@ -106,26 +104,22 @@ def run_closed_loop_ascent_to_orbit(
     control_gains: TVCControlGains | None = None,
     plant: CPlant | None = None,
     ascent_plant: CPlant | None = None,
-    ins_backend: RumocaINSBackend | None = None,
     log_decim: int = 20,
     dt_orbit: float = 10.0,
     stop_on_impact: bool = True,
-    use_c_controller: bool = True,
 ) -> dict[str, Any]:
     """Run closed-loop GNC ascent (200 Hz RK4 on Modelica AutonomousRocketPlant) and 8 h orbit.
 
     Truth-side TVC actuator dynamics, LN-200S IMU kinematics/errors/saturation, and TR-2S LEO GPS
     kinematics/bias/noise all execute inside ``RocketModel.Plant.AutonomousRocketPlant``.
-    By default the full flight-software controller (G+N+C) executes in pure C99 via
+    The full flight-software controller (G+N+C) executes in pure C99 via
     ``CAscentGNCController`` (``build/libgnc_controller.so``), while the integrator and loop
-    control remain in Python. Set ``use_c_controller=False`` to run the Python reference oracle.
+    control remain in Python.
     """
     if ascent_plant is None:
         ascent_plant = CPlant.from_build("autonomous_rocket")
     if plant is None:
         plant = CPlant.from_build("rocket")
-    if not use_c_controller and ins_backend is None:
-        ins_backend = RumocaINSBackend()
 
     imu_spec = IMUSpec(
         name=LN200S_SPEC.name,
@@ -283,27 +277,15 @@ def run_closed_loop_ascent_to_orbit(
     x[st_bp : st_bp + 3] = b_pos_start
 
     x0_imu = initial_imu_state_from_cm(r0, v0, q0, w0, mass_kg=m0, imu_pos_vrs_m=imu_pos_vrs_m)
-    if use_c_controller:
-        gnc: AscentGNCController | CAscentGNCController = CAscentGNCController(
-            x0_imu,
-            nav_filter=nav_filter,
-            imu_spec=imu_spec,
-            gps_spec=gps_spec,
-            guidance_cfg=guidance_cfg,
-            control_gains=control_gains,
-            dt_imu_s=dt_s,
-        )
-    else:
-        gnc = AscentGNCController(
-            x0_imu,
-            nav_filter=nav_filter,
-            imu_spec=imu_spec,
-            gps_spec=gps_spec,
-            guidance_cfg=guidance_cfg,
-            control_gains=control_gains,
-            backend=ins_backend,
-            dt_imu_s=dt_s,
-        )
+    gnc = CAscentGNCController(
+        x0_imu,
+        nav_filter=nav_filter,
+        imu_spec=imu_spec,
+        gps_spec=gps_spec,
+        guidance_cfg=guidance_cfg,
+        control_gains=control_gains,
+        dt_imu_s=dt_s,
+    )
 
     truth_phase = GNCPhase.S1_BURN
     truth_s1, truth_s2, truth_staged = 1.0, 0.0, 0.0

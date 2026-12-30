@@ -244,11 +244,7 @@ def test_mekf_and_ukf_consistency_short_segment() -> None:
     rng = np.random.default_rng(7)
     states_final: dict[str, np.ndarray] = {}
     for kind in ("mekf", "ukf"):
-        flt = (
-            gc.ErrorStateMEKF(backend, x0, dt_nom_s=dt)
-            if kind == "mekf"
-            else gc.ManifoldUKF(backend, x0, dt_nom_s=dt)
-        )
+        ctrl = gc.CAscentGNCController(x0, nav_filter=kind, dt_imu_s=dt)
         for k in range(n_steps):
             t = k * dt
             imu_r = sp.IMUReading(
@@ -256,7 +252,7 @@ def test_mekf_and_ukf_consistency_short_segment() -> None:
                 f_meas_b=u[0:3] + rng.normal(0.0, 0.01, size=3),
                 omega_meas_b=u[3:6] + rng.normal(0.0, 1e-4, size=3),
             )
-            flt.predict(t, dt, imu_r)
+            gps_r = None
             if (k + 1) % 40 == 0:
                 z = backend.h_gps(t + dt, x_true[k + 1], u, p_base)
                 gps_r = sp.GPSReading(
@@ -264,14 +260,14 @@ def test_mekf_and_ukf_consistency_short_segment() -> None:
                     r_gps_eci=z[0:3] + rng.normal(0.0, 1.5, size=3),
                     v_gps_eci=z[3:6] + rng.normal(0.0, 0.05, size=3),
                 )
-                flt.update_gps(t + dt, gps_r)
-        err = gc.boxminus(flt.x, x_true[-1])
-        assert np.all(np.isfinite(flt.x))
-        assert np.min(np.linalg.eigvalsh(flt.P)) > 0.0
+            ctrl.step(t + dt, imu_r, gps_r)
+        err = gc.boxminus(ctrl.nav.x, x_true[-1])
+        assert np.all(np.isfinite(ctrl.nav.x))
+        assert np.min(np.linalg.eigvalsh(ctrl.nav.P)) > 0.0
         assert float(np.linalg.norm(err[0:3])) < 3.0
         assert float(np.linalg.norm(err[3:6])) < 0.3
         assert float(np.linalg.norm(err[6:9])) < 0.02
-        states_final[kind] = flt.x.copy()
+        states_final[kind] = ctrl.nav.x.copy()
 
     # MEKF and UKF should closely agree on the smooth trajectory
     diff = gc.boxminus(states_final["mekf"], states_final["ukf"])
@@ -333,25 +329,4 @@ def test_closed_loop_crosswind_and_pad_tilt_dispersion() -> None:
     assert res["max_tvc_deg"] <= 15.0 + 1e-6
     assert res["sat_accel_count"] == 0
     assert res["sat_gyro_count"] == 0
-
-
-def test_c_controller_matches_python_reference() -> None:
-    """Flight-computer C99 GNC controller (libgnc_controller.so) matches Python oracle for MEKF & UKF."""
-    import numpy as np
-
-    for filt, r_tol, cmd_tol in (("mekf", 1e-6, 1e-8), ("ukf", 1e-4, 1e-7)):
-        r_py = ato.run_closed_loop_ascent_to_orbit(
-            nav_filter=filt, target_alt_km=370.0, t_end=400.0, seed=42, use_c_controller=False
-        )
-        r_c = ato.run_closed_loop_ascent_to_orbit(
-            nav_filter=filt, target_alt_km=370.0, t_end=400.0, seed=42, use_c_controller=True
-        )
-        assert r_c["t_bo1"] == r_py["t_bo1"]
-        assert r_c["t_stage"] == r_py["t_stage"]
-        assert r_c["t_bo2"] == r_py["t_bo2"]
-        assert len(r_c["t_asc"]) == len(r_py["t_asc"])
-        assert float(np.max(np.abs(r_c["delta_cmd_deg"] - r_py["delta_cmd_deg"]))) < cmd_tol
-        assert float(np.max(np.abs(r_c["nav_err"][:, 0:3] - r_py["nav_err"][:, 0:3]))) < r_tol
-        assert float(np.max(np.abs(r_c["nav_err"][:, 3:6] - r_py["nav_err"][:, 3:6]))) < 1e-6
-        assert float(np.degrees(np.max(np.abs(r_c["nav_err"][:, 6:9] - r_py["nav_err"][:, 6:9])))) < 1e-6
 

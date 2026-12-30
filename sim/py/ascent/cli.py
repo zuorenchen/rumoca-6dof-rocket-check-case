@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from controller.gnc import NavFilterKind, RumocaINSBackend
+from controller.gnc import NavFilterKind
 from sim.py.ascent.closed_loop import run_closed_loop_ascent_to_orbit
 from sim.py.ascent.open_loop import run_launch_continuation, write_trajectory_csv
 from sim.py.ascent.plots import (
@@ -149,7 +149,6 @@ def main() -> None:
 
     gnc_runs: list[dict[str, Any]] = []
     if args.nav_filter != "none":
-        ins_backend = RumocaINSBackend()
         filters: list[NavFilterKind] = ["mekf", "ukf"] if args.nav_filter == "both" else [args.nav_filter]
         for nf in filters:
             res = run_closed_loop_ascent_to_orbit(
@@ -160,7 +159,6 @@ def main() -> None:
                 pad_tilt_deg=args.pad_tilt_deg,
                 seed=args.seed,
                 plant=plant,
-                ins_backend=ins_backend,
             )
             gnc_runs.append(res)
 

@@ -7,16 +7,16 @@ from pathlib import Path
 
 import numpy as np
 
-from controller.gnc.attitude import TVCControlGains
-from controller.gnc.guidance import GuidanceConfig
 from controller.gnc.manifold import GNCPhase, NavFilterKind, TVCCommand
 from controller.gnc.specs import (
     LN200S_SPEC,
     TR2S_LEO_LV_SPEC,
     GPSReading,
     GPSSpec,
+    GuidanceConfig,
     IMUReading,
     IMUSpec,
+    TVCControlGains,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent

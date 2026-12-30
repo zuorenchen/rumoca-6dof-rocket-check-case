@@ -206,3 +206,44 @@ class GPSReading:
     r_gps_eci: np.ndarray
     v_gps_eci: np.ndarray
     valid: bool = True
+
+
+@dataclass
+class GuidanceConfig:
+    target_alt_m: float = 370000.0
+    vertical_rise_s: float = 2.0
+    kick_end_s: float = 12.0
+    kick_bias_deg: float = 19.5
+    s1_hold_before_bo_s: float = 2.0
+    s1_apogee_trim_gain_deg_per_km: float = 0.0
+    s1_apogee_trim_max_deg: float = 3.0
+    peg_freeze_tgo_s: float = 1.5
+    max_gems_yaw_deg: float = 45.0
+    coast_trigger_override_s: float | None = None
+
+
+@dataclass(frozen=True)
+class TVCControlGains:
+    kp_rad_s: float = 1.8
+    kd_rad_s: float = 5.0
+    max_slew_deg_s: float = 50.0
+    max_gimbal_deg: float = 15.0
+
+
+def initial_imu_state_from_cm(
+    r_cm0: np.ndarray,
+    v_cm0: np.ndarray,
+    q_ib0: np.ndarray,
+    omega_b0: np.ndarray,
+    mass_kg: float = S1_M_FULL,
+    imu_pos_vrs_m: tuple[float, float, float] = DEFAULT_IMU_POS_VRS_M,
+) -> np.ndarray:
+    """Compute exact 16-state initial IMU-origin filter state from launch-pad CM state."""
+    from controller.gnc.manifold import quat_norm
+
+    c_ib = quat_to_dcm(q_ib0)
+    r_imu_b = sensor_lever_arm_b(imu_pos_vrs_m, mass_kg, staged=False)
+    r_imu0 = r_cm0 + c_ib @ r_imu_b
+    v_imu0 = v_cm0 + c_ib @ np.cross(omega_b0, r_imu_b)
+    return np.concatenate([r_imu0, v_imu0, quat_norm(q_ib0), np.zeros(6, dtype=np.float64)])
+

@@ -63,7 +63,7 @@ RocketModel/
 controller/
   staging_controller.{h,c}        External zero-delay staging state machine + CM handoff + wrench hook
   staging.py                      Python mirror of external zero-delay staging controller + CM handoff
-  gnc/                            Python reference GNC + ctypes bridge (c_bridge, gen_c_jac, specs, manifold, ins_backend, filters, guidance, attitude, executive)
+  gnc/                            Python glue, shared specs, AD codegen & ctypes bridge (specs, manifold, ins_backend, gen_c_jac, c_bridge)
   gnc_c/                          Static-allocation C99 flight-computer GNC controller (build/libgnc_controller.so)
 sim/
   c/
