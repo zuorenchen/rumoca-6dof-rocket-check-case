@@ -2,15 +2,9 @@
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "python"))
-
-from compare import compare_case17, compare_orbital_case, compare_passive_case
+from validation.nesc.metrics import compare_case17, compare_orbital_case, compare_passive_case
 
 
 @pytest.mark.parametrize("case_id,max_allowed_ft", [

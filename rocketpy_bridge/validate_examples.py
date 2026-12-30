@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import math
-import sys
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -17,15 +16,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from rocketpy import Flight
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-for _p in (REPO_ROOT, REPO_ROOT / "python"):
-    if str(_p) not in sys.path:
-        sys.path.insert(0, str(_p))
-
-from c_plant_wrapper import CPlant
-
 from rocketpy_bridge._common import (
     PLOTS_DIR,
+    REPO_ROOT,
     RESULTS_DIR,
     haversine_m,
     lla_to_local_en_m,
@@ -41,6 +34,7 @@ from rocketpy_bridge.examples import (
 )
 from rocketpy_bridge.extractor import extract_rocketpy_params
 from rocketpy_bridge.rumoca_flight import RumocaAscentFlight
+from sim.py.plant_wrapper import CPlant
 
 METRICS_JSON_PATH = RESULTS_DIR / "rocketpy_metrics.json"
 PLOT_PATH = PLOTS_DIR / "rocketpy_ascent_validation.png"

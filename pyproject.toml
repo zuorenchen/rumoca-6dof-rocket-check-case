@@ -1,0 +1,32 @@
+[project]
+name = "rumoca-6dof-rocket-check-case"
+version = "0.1.0"
+description = "Minimal-state 6-DoF rocket and spacecraft simulator in Modelica (Rumoca) validated against NASA NESC 2015 check-cases and RocketPy flights."
+requires-python = ">=3.12"
+license = { text = "MIT" }
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+exclude = [
+    "build",
+    "notebooks",
+    "reference",
+    "results",
+    "third_party",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/test_rocketpy_bridge.py" = ["E402"]
+"rocketpy_bridge/*" = ["E402"]
+"sim/py/ascent/plots.py" = ["E402"]
+"validation/nesc/plots.py" = ["E402"]
+"validation/simupy_plots.py" = ["E402"]

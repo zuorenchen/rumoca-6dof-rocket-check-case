@@ -7,23 +7,13 @@ import json
 import math
 import os
 import platform
-import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
 
 import numpy as np
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-PYTHON_DIR = REPO_ROOT / "python"
-RESULTS_DIR = REPO_ROOT / "results"
-PLOTS_DIR = RESULTS_DIR / "plots"
-
-for _p in (REPO_ROOT, PYTHON_DIR):
-    if str(_p) not in sys.path:
-        sys.path.insert(0, str(_p))
-
-from ic_builder import (
+from sim.py.ic_builder import (
     E2,
     F_WGS84,
     FT2M,
@@ -34,6 +24,10 @@ from ic_builder import (
     lla_to_ecef,
     ned_to_eci_dcm,
 )
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+RESULTS_DIR = REPO_ROOT / "results"
+PLOTS_DIR = RESULTS_DIR / "plots"
 
 WGS84_B = RE_WGS84 * (1.0 - F_WGS84)
 WGS84_EP2 = (RE_WGS84 * RE_WGS84 - WGS84_B * WGS84_B) / (WGS84_B * WGS84_B)
@@ -140,7 +134,6 @@ __all__ = [
     "F_WGS84",
     "OMEGA_E",
     "PLOTS_DIR",
-    "PYTHON_DIR",
     "REPO_ROOT",
     "RESULTS_DIR",
     "RE_WGS84",

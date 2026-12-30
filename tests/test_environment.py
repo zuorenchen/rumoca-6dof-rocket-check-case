@@ -4,16 +4,14 @@ from __future__ import annotations
 
 import csv
 import math
-import sys
 from pathlib import Path
 
 import numpy as np
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "python"))
+from sim.py.ic_builder import FT2M, LBF2N, SLUG2KG, build_eci_ic
+from sim.py.plant_wrapper import CPlant
 
-from c_plant_wrapper import CPlant
-from ic_builder import FT2M, LBF2N, SLUG2KG, build_eci_ic
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 SIM04_CSV = REPO_ROOT / "reference" / "data" / "Atmos_17" / "Atmos_17_TwoStageRocketToOrbit" / "Atmos_17_sim_04.csv"
 
@@ -94,13 +92,13 @@ def test_orbital_environment_packages(tmp_path: Path) -> None:
     mo_path = tmp_path / "ProbeOrbEnv.mo"
     mo_path.write_text("""
 model ProbeOrbEnv
-  import Constants = RocketSim.Constants;
-  import EO = RocketSim.Environment.EarthOrientation;
-  import GH = RocketSim.Environment.GravityHarmonics;
-  import TB = RocketSim.Environment.ThirdBodyEphemeris;
-  import MET = RocketSim.Environment.ThermosphereMET;
-  import Geod = RocketSim.Environment.Geodesy;
-  import Quat = RocketSim.Math.Quat;
+  import Constants = RocketModel.Constants;
+  import EO = RocketModel.Environment.EarthOrientation;
+  import GH = RocketModel.Environment.GravityHarmonics;
+  import TB = RocketModel.Environment.ThirdBodyEphemeris;
+  import MET = RocketModel.Environment.ThermosphereMET;
+  import Geod = RocketModel.Environment.Geodesy;
+  import Quat = RocketModel.Math.Quat;
   parameter Real r0[3] = {-4292653.41, 955168.47, 5139356.57};
   Real x(start = 1.0, fixed = true);
   output Real r_ecef[3];
@@ -135,7 +133,7 @@ equation
   sol = Quat.solveSymmetric3x3(I_mat, tau);
 end ProbeOrbEnv;
 """)
-    sess = rumoca.Session(roots=[str(REPO_ROOT / "modelica")])
+    sess = rumoca.Session(roots=[str(REPO_ROOT)])
     model = sess.load(str(mo_path), model="ProbeOrbEnv")
     st = model.structure()
     assert st.is_balanced and st.is_matched and st.n_algebraic_loops == 0

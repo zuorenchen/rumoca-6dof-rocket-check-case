@@ -4,42 +4,47 @@ from __future__ import annotations
 
 import math
 import time
-from bisect import bisect_right
 from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
-from c_plant_wrapper import CPlant
 from scipy.integrate import solve_ivp
 
+from sim.py.plant_wrapper import CPlant
+
 from ._common import (
-    E2,
     OMEGA_E,
-    RE_WGS84,
-    WGS84_B,
-    WGS84_EP2,
     dcm_to_quat,
     lla_to_ecef,
     ned_to_eci_dcm,
 )
-from .c_runner import extract_airbrakes_grid
+from .airbrakes import _FastAirBrakeTable
 from .extractor import (
     EXT_WRENCH_SLOT_NAMES,
     RocketPyExtractedParams,
     extract_rocketpy_params,
 )
+from .frames import (
+    P_RP_TO_AERO,
+    T_NED_ENU,
+    euler313_to_dcm,
+    launch_attitude_c_nb,
+    quat_to_dcm,
+)
+from .frames import (
+    eval_v_up_fast as _eval_v_up_fast,
+)
 
-# Coordinate frame transforms:
-# B_rp (+z_rp nose, +x_rp, +y_rp) -> B_aero (+x_b nose, +y_b, +z_b)
-P_RP_TO_AERO = np.array(
-    [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]],
-    dtype=np.float64,
-)
-# ENU -> NED
-T_NED_ENU = np.array(
-    [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]],
-    dtype=np.float64,
-)
+__all__ = [
+    "ExtraAeroFn",
+    "P_RP_TO_AERO",
+    "ROCKETPY_DEFAULT_ATOL",
+    "RumocaAscentFlight",
+    "T_NED_ENU",
+    "euler313_to_dcm",
+    "launch_attitude_c_nb",
+    "quat_to_dcm",
+]
 
 # Match RocketPy `Flight` default LSODA absolute tolerances:
 # position/velocity 1e-3, quaternion 1e-6, angular rates 1e-3.
@@ -48,179 +53,6 @@ ROCKETPY_DEFAULT_ATOL = np.array([1.0e-3] * 6 + [1.0e-6] * 4 + [1.0e-3] * 3, dty
 _OMEGA_E_VEC = np.array([0.0, 0.0, OMEGA_E], dtype=np.float64)
 
 ExtraAeroFn = Callable[[float, dict[str, Any]], tuple[np.ndarray, np.ndarray]]
-
-
-def euler313_to_dcm(phi_rad: float, theta_rad: float, psi_rad: float) -> np.ndarray:
-    """Return ENU <- B_rp DCM for RocketPy's intrinsic 3-1-3 (psi, theta, phi) convention.
-
-    Matches `Matrix.transformation(euler313_to_quaternions(phi, theta, psi))` in RocketPy.
-    """
-    c_psi, s_psi = math.cos(psi_rad), math.sin(psi_rad)
-    c_th, s_th = math.cos(theta_rad), math.sin(theta_rad)
-    c_phi, s_phi = math.cos(phi_rad), math.sin(phi_rad)
-    rz_psi = np.array([[c_psi, -s_psi, 0.0], [s_psi, c_psi, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
-    rx_th = np.array([[1.0, 0.0, 0.0], [0.0, c_th, -s_th], [0.0, s_th, c_th]], dtype=np.float64)
-    rz_phi = np.array([[c_phi, -s_phi, 0.0], [s_phi, c_phi, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
-    return rz_psi @ rx_th @ rz_phi
-
-
-def launch_attitude_c_nb(inclination_deg: float, heading_deg: float, rail_button_phi_rad: float = 0.0) -> np.ndarray:
-    """Return C_nb (B_aero -> NED) for RocketPy launch `(inclination, heading)`."""
-    psi = math.radians(-heading_deg)
-    theta = math.radians(inclination_deg - 90.0)
-    K_enu_rp = euler313_to_dcm(rail_button_phi_rad, theta, psi)
-    return T_NED_ENU @ K_enu_rp @ P_RP_TO_AERO
-
-
-def quat_to_dcm(q: np.ndarray) -> np.ndarray:
-    """Return DCM from scalar-first unit quaternion `[w, x, y, z]`."""
-    qn = q / np.linalg.norm(q)
-    w, x, y, z = qn
-    return np.array(
-        [
-            [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
-            [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
-            [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)],
-        ],
-        dtype=np.float64,
-    )
-
-
-def _eval_v_up_fast(t: float, x: np.ndarray, spherical_earth: bool = False) -> float:
-    """Analytical Bowring ECI->geodetic vertical velocity `v_up = -v_d` matching C99 runner."""
-    rx, ry, rz = float(x[0]), float(x[1]), float(x[2])
-    vx, vy, vz = float(x[3]), float(x[4]), float(x[5])
-    th = OMEGA_E * t
-    c, s = math.cos(th), math.sin(th)
-    xe = c * rx + s * ry
-    ye = -s * rx + c * ry
-    ze = rz
-    p = math.hypot(xe, ye)
-    lon = math.atan2(ye, xe)
-    if spherical_earth:
-        lat = math.atan2(ze, p)
-    else:
-        psi = math.atan2(ze * RE_WGS84, p * WGS84_B)
-        sp, cp = math.sin(psi), math.cos(psi)
-        lat = math.atan2(
-            ze + WGS84_EP2 * WGS84_B * sp * sp * sp,
-            p - E2 * RE_WGS84 * cp * cp * cp,
-        )
-    lam = lon + th
-    clat, slat = math.cos(lat), math.sin(lat)
-    clam, slam = math.cos(lam), math.sin(lam)
-    vrx = vx + OMEGA_E * ry
-    vry = vy - OMEGA_E * rx
-    vrz = vz
-    return clat * clam * vrx + clat * slam * vry + slat * vrz
-
-
-class _FastAirBrakeTable:
-    """Pre-sampled schedule and 2D bilinear Cd table built via `extract_airbrakes_grid`."""
-
-    def __init__(
-        self,
-        ab: Any,
-        schedule: Callable[[float], float],
-        coast_knots: Sequence[float],
-        max_time: float,
-    ) -> None:
-        _, ab_override, ab_area, sched_t, sched_u, t_on, t_off, d_grid, m_grid, cd_flat = extract_airbrakes_grid(
-            [ab], schedule, coast_knots=coast_knots, max_time=max_time
-        )
-        self.override_rocket_drag = bool(ab_override)
-        self.ref_area = float(ab_area)
-        self.t_on = float(t_on)
-        self.t_off = float(t_off)
-        self.sched_u = np.ascontiguousarray(sched_u, dtype=np.float64)
-        self.n_sched = int(self.sched_u.size)
-        self.st0 = float(sched_t[0]) if self.n_sched > 0 else 0.0
-        dt_span = float(sched_t[-1] - sched_t[0]) if self.n_sched >= 2 else 0.0
-        self.inv_dt = (self.n_sched - 1) / dt_span if dt_span > 0.0 else 0.0
-
-        self.d_grid = [float(v) for v in d_grid]
-        self.m_grid = [float(v) for v in m_grid]
-        nd, nm = len(self.d_grid), len(self.m_grid)
-        self.nd = nd
-        self.nm = nm
-        self.cd_2d = np.ascontiguousarray(cd_flat.reshape((nd, nm)), dtype=np.float64)
-
-        self.d0 = self.d_grid[0]
-        self.d1 = self.d_grid[-1]
-        self.m0 = self.m_grid[0]
-        self.m1 = self.m_grid[-1]
-        self.d_uniform = bool(nd >= 2 and np.allclose(np.diff(d_grid), d_grid[1] - d_grid[0], rtol=1.0e-9, atol=1.0e-12))
-        self.m_uniform = bool(nm >= 2 and np.allclose(np.diff(m_grid), m_grid[1] - m_grid[0], rtol=1.0e-9, atol=1.0e-12))
-        self.inv_dd = (nd - 1) / (self.d1 - self.d0) if (self.d_uniform and self.d1 > self.d0) else 0.0
-        self.inv_dm = (nm - 1) / (self.m1 - self.m0) if (self.m_uniform and self.m1 > self.m0) else 0.0
-
-    def eval_deploy(self, t: float) -> float:
-        if t < self.t_on or t >= self.t_off or self.n_sched == 0:
-            return 0.0
-        if self.n_sched == 1 or self.inv_dt == 0.0:
-            return float(self.sched_u[0])
-        u = (t - self.st0) * self.inv_dt
-        if u <= 0.0:
-            return float(self.sched_u[0])
-        k = int(u)
-        if k >= self.n_sched - 1:
-            return float(self.sched_u[-1])
-        frac = u - k
-        u0 = float(self.sched_u[k])
-        return u0 + frac * (float(self.sched_u[k + 1]) - u0)
-
-    def eval_cd(self, deploy: float, mach: float) -> float:
-        if deploy <= self.d0:
-            i0, td = 0, 0.0
-        elif deploy >= self.d1:
-            i0, td = max(0, self.nd - 2), 1.0 if self.nd >= 2 else 0.0
-        elif self.d_uniform and self.inv_dd > 0.0:
-            fd = (deploy - self.d0) * self.inv_dd
-            i0 = min(int(fd), self.nd - 2)
-            td = fd - i0
-        else:
-            i0 = max(0, min(bisect_right(self.d_grid, deploy) - 1, self.nd - 2))
-            denom = self.d_grid[i0 + 1] - self.d_grid[i0]
-            td = (deploy - self.d_grid[i0]) / denom if denom > 0.0 else 0.0
-
-        if mach <= self.m0:
-            j0, tm = 0, 0.0
-        elif mach >= self.m1:
-            j0, tm = max(0, self.nm - 2), 1.0 if self.nm >= 2 else 0.0
-        elif self.m_uniform and self.inv_dm > 0.0:
-            fm = (mach - self.m0) * self.inv_dm
-            j0 = min(int(fm), self.nm - 2)
-            tm = fm - j0
-        else:
-            j0 = max(0, min(bisect_right(self.m_grid, mach) - 1, self.nm - 2))
-            denom = self.m_grid[j0 + 1] - self.m_grid[j0]
-            tm = (mach - self.m_grid[j0]) / denom if denom > 0.0 else 0.0
-
-        if self.nd == 1 and self.nm == 1:
-            return float(self.cd_2d[0, 0])
-        if self.nd == 1:
-            return float((1.0 - tm) * self.cd_2d[0, j0] + tm * self.cd_2d[0, j0 + 1])
-        if self.nm == 1:
-            return float((1.0 - td) * self.cd_2d[i0, 0] + td * self.cd_2d[i0 + 1, 0])
-
-        c00 = float(self.cd_2d[i0, j0])
-        c01 = float(self.cd_2d[i0, j0 + 1])
-        c10 = float(self.cd_2d[i0 + 1, j0])
-        c11 = float(self.cd_2d[i0 + 1, j0 + 1])
-        return (1.0 - td) * ((1.0 - tm) * c00 + tm * c01) + td * ((1.0 - tm) * c10 + tm * c11)
-
-    def axial_force(
-        self,
-        deploy: float,
-        mach: float,
-        rho: float,
-        tas: float,
-        vx_rel: float,
-        f_drag_nat: float,
-    ) -> float:
-        """Return additive `F_aero_ext_bx` [N] for this airbrake at `(deploy, mach)`."""
-        f_ab_x = -0.5 * rho * tas * vx_rel * self.ref_area * self.eval_cd(deploy, mach)
-        return (f_ab_x - f_drag_nat) if self.override_rocket_drag else f_ab_x
 
 
 class RumocaAscentFlight:

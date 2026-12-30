@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import sys
 import tempfile
 import time
 import warnings
@@ -21,15 +20,9 @@ import numpy as np
 from rocketpy import MonteCarlo
 from rocketpy.simulation.monte_carlo import _seed_sequence_to_int
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-for _p in (REPO_ROOT, REPO_ROOT / "python"):
-    if str(_p) not in sys.path:
-        sys.path.insert(0, str(_p))
-
-from c_plant_wrapper import CPlant
-
 from rocketpy_bridge._common import (
     PLOTS_DIR,
+    REPO_ROOT,
     RESULTS_DIR,
     clean_json,
     runtime_env_metadata,
@@ -47,6 +40,7 @@ from rocketpy_bridge.extractor import (
     N_MOT_THRUST,
     extract_rocketpy_params,
 )
+from sim.py.plant_wrapper import CPlant
 
 METRICS_JSON_PATH = RESULTS_DIR / "rocketpy_mc_metrics.json"
 PLOT_PATH = PLOTS_DIR / "rocketpy_mc_benchmark.png"

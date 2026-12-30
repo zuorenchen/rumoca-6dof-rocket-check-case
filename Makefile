@@ -7,53 +7,53 @@ LDFLAGS := -lm
 all: plants c_runner rocketpy_c_runner
 
 fetch:
-	python3 python/fetch_reference.py
+	python3 -m validation.fetch_reference
 
 plants:
-	python3 python/build_plants.py
+	python3 -m sim.py.build_plants
 
 c_runner: build/run_case17_c
 
-build/run_case17_c: sim/run_case17.c controller/staging_controller.c build/c_rocket/RocketSim_Plant_RocketPlant6DOF_ode.c
+build/run_case17_c: sim/c/run_case17.c controller/staging_controller.c build/c_rocket/RocketModel_Plant_RocketPlant6DOF_ode.c
 	@mkdir -p build results
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 rocketpy_c_runner: build/librocketpy_runner.so
 
-build/librocketpy_runner.so: sim/rocketpy_c_runner.c build/c_rocketpy/RocketSim_Plant_RocketPyPlant6DOF_ode.c
+build/librocketpy_runner.so: sim/c/rocketpy_c_runner.c build/c_rocketpy/RocketModel_Plant_RocketPyPlant6DOF_ode.c
 	@mkdir -p build results
-	$(CC) -O3 -std=c99 -Wall -Wextra -fopenmp -fPIC -shared -Ibuild/c_rocketpy $^ -o $@ $(LDFLAGS)
+	$(CC) -O3 -std=c99 -Wall -Wextra -fopenmp -fPIC -shared -Isim/c -Ibuild/c_rocketpy $^ -o $@ $(LDFLAGS)
 
 sim: all
 	./build/run_case17_c results/case17_c.csv 0.002 50
-	python3 python/run_sim.py
+	python3 -m sim.py.run_nesc
 
 ascent-orbit: all
-	python3 python/run_ascent_to_orbit.py
+	python3 -m sim.py.ascent
 
 validate:
-	python3 python/compare.py
+	python3 -m validation.nesc
 
 simupy-plots:
-	python3 python/simupy_plots.py
+	python3 -m validation.simupy_plots
 
 rocketpy-fetch:
-	python3 rocketpy_bridge/fetch_examples.py
+	python3 -m rocketpy_bridge.fetch_examples
 
 rocketpy-validate:
-	python3 rocketpy_bridge/validate_examples.py
+	python3 -m rocketpy_bridge.validate_examples
 
 rocketpy-mc:
-	python3 rocketpy_bridge/benchmark_monte_carlo.py
+	python3 -m rocketpy_bridge.benchmark_monte_carlo
 
 pages:
-	python3 python/build_pages.py --output-dir build/site
+	python3 -m validation.pages --output-dir build/site
 
 test:
 	pytest -v
 
 benchmark:
-	python3 python/benchmark.py
+	python3 -m validation.benchmark
 
 secret-check:
 	@if command -v gitleaks >/dev/null 2>&1; then \

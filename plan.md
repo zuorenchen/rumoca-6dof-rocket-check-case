@@ -3,7 +3,7 @@
 **Current baseline (`main`, CI green):**
 - **Models & Codegen:** Shared `CoreRigidBody6DOF` → `RigidBodyBase6DOF` / `PassiveBodyBase6DOF` hierarchy powering `RocketPlant6DOF` (14 states), `PassiveSphere6DOF` (13), `PassiveBrick6DOF` (13), `OrbitalSpacecraft6DOF` (13), `RocketPyPlant6DOF` (13), and `StrapdownINS` (16 states, 6 inputs) compiled via Rumoca `0.11.1` to `c-ode`, `casadi-ode`, `jax-ode`, and `rust-fixed-ode` with `0` algebraic loops and verified CasADi/JAX AD Jacobians.
 - **Validation:** **37 NASA NESC 2015 check-cases** passing (`Atmos 01–10` at `0.000–0.006 ft`, `Atmos 17` at `8.10 ft` Py / `9.02 ft` C99 vs SIM 04, and all 26 orbital cases `Orbit 02–11` vs SIM B), with all 16 discovered NESC doc/dataset discrepancies cataloged in [`docs/nesc_errata.md`](docs/nesc_errata.md).
-- **CI & Artifacts:** Gitleaks (`gitleaks-action@v3`) + internal path hygiene, **422 SimuPy-Flight-style comparison plots** (`python/simupy_plots.py`, reusing vendored `third_party/simupy_flight/nesc_testcase_helper.py`), GitHub Pages dashboard (`python/build_pages.py`), and 8 h two-stage rocket ascent-to-orbit verification (open-loop and closed-loop GNC) uploaded in `rumoca-6dof-artifacts`.
+- **CI & Artifacts:** Gitleaks (`gitleaks-action@v3`) + internal path hygiene, **422 SimuPy-Flight-style comparison plots** (`validation/simupy_plots.py`, reusing vendored `third_party/simupy_flight/nesc_testcase_helper.py`), GitHub Pages dashboard (`validation/pages/`), and 8 h two-stage rocket ascent-to-orbit verification (open-loop and closed-loop GNC) uploaded in `rumoca-6dof-artifacts`.
 
 ---
 

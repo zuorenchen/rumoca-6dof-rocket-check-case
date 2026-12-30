@@ -27,7 +27,7 @@ To build the exact same static site locally into `build/site/index.html`, run `m
 ## Architecture & Module Layout
 
 ```text
-modelica/RocketSim/
+RocketModel/
   Constants.mo                    WGS-84, spherical Earth, GEM-T1 Table 73 orbital, US76, & unit constants
   Math/Quat.mo                    Quaternion DCM/kinematics, Euler 3-2-1, LVLH DCM, symmetric 3×3 solve
   Environment/
@@ -57,37 +57,43 @@ modelica/RocketSim/
     RocketPyPlant6DOF.mo          13-state ECI/WGS-84/J2 ascent plant parameterized from RocketPy
 controller/
   staging_controller.{h,c}        External zero-delay staging state machine + CM handoff + wrench hook
+  staging.py                      Python mirror of external zero-delay staging controller + CM handoff
+  gnc/                            Modular closed-loop TVC GNC package (manifold, ins_backend, filters, guidance, attitude, executive)
 sim/
-  run_case17.c                    Standalone C99 runner (RK4 + bisection root landing + benchmark)
-  rocketpy_c_runner.c             Pure-C99 adaptive DOPRI5 ascent & OpenMP Monte Carlo runner
-python/
+  c/
+    dopri5.h                      Generic header-only Dormand-Prince 5(4) FSAL adaptive stepper
+    run_case17.c                  Standalone C99 runner (RK4 + bisection root landing + benchmark)
+    rocketpy_c_runner.c           Pure-C99 adaptive DOPRI5 ascent & OpenMP Monte Carlo runner
+  py/
+    build_plants.py               Compiles .mo plants via Rumoca into C99, CasADi, JAX, .so libs & manifest JSON
+    plant_wrapper.py              ctypes wrapper with dynamic y_slot/p_slot lookup
+    ic_builder.py                 Converts geodetic/NED/LVLH ICs (incl. 2-3-1) to J2000 ECI SI state
+    hardware.py                   5 Hz / ±15° TVC actuator, LN-200S IMU, and TR-2S LEO GPS sensor models
+    run_nesc.py                   Runs Atmos 01–10, 17, and Orbit 02–11 via DOP853 (exact pulse segments)
+    ascent/                       8 h ascent-to-orbit package (open_loop, closed_loop, plots, cli)
+validation/
   fetch_reference.py              Downloads & extracts NESC models and all 37 check-case CSV archives
-  build_plants.py                 Compiles .mo plants via Rumoca into C99, CasADi, JAX, .so libs & manifest JSON
-  ic_builder.py                   Converts geodetic/NED/LVLH ICs (incl. 2-3-1) to J2000 ECI SI state
-  c_plant_wrapper.py              ctypes wrapper with dynamic y_slot/p_slot lookup
-  controller.py                   Python mirror of external zero-delay staging controller + CM handoff
-  gnc_hardware.py                 5 Hz / ±15° TVC actuator, LN-200S IMU, and TR-2S LEO GPS sensor models
-  gnc_controller.py               Rumoca-driven MEKF/UKF navigation, S1/PEG+GEMS guidance, TVC pointing control
-  run_sim.py                      Runs Atmos 01–10, 17, and Orbit 02–11 via DOP853 (exact pulse segments)
-  run_ascent_to_orbit.py          8 h ascent-to-orbit runner (open-loop & closed-loop TVC GNC w/ MEKF/UKF)
-  compare.py                      Computes residuals vs NESC datasets, writes nesc_metrics.json & plots
   simupy_plots.py                 Generates SimuPy-Flight-style plots + manifest.json (nesc_testcase_helper.py)
   benchmark.py                    C99 HIL latency/RTF and JAX vmap+jit benchmarks + JSON metrics
-  build_pages.py                  Builds minimal Markdown-style static HTML site into build/site/
+  nesc/                           NESC residual comparison package (metrics, plots, report)
+  pages/                          Static GitHub Pages site builder (html_utils, simupy_gallery, sections, build_site)
 rocketpy_bridge/
   _common.py                      Shared WGS-84 constants/projections, timing, CPU metadata, & JSON helpers
+  frames.py                       RocketPy 3-1-3/body-frame transforms & fast Bowring vertical velocity
+  airbrakes.py                    Pre-sampled 41×41 bilinear AirBrakes drag table
   fetch_examples.py               SHA-256 pinned fetcher for RocketPy real-flight & Calisto MC datasets
   extractor.py                    Extracts SI parameter arrays from rocketpy.Rocket & Environment
   c_runner.py                     ctypes wrapper around build/librocketpy_runner.so (single & OpenMP MC)
-  rumoca_flight.py                6-DoF LSODA ascent runner (burnout knot, apogee root, 41×41 AirBrakes)
+  rumoca_flight.py                6-DoF LSODA ascent runner (burnout knot, apogee root, AirBrakes)
   examples.py                     Official RocketPy flights (Bella Lui, NDRT, Cavour, Camões) & Calisto MC
   validate_examples.py            Real-flight telemetry validation, runtime comparison, JSON & plots
   benchmark_monte_carlo.py        CPU-only Calisto Monte Carlo benchmark (RocketPy vs Rumoca C99/OpenMP)
-docs/chapter1_study.md            NESC assumptions, jet-damping proof, discrepancy fixes, MultiBody trade-off
+docs/nesc_formulation.md          NESC assumptions, jet-damping proof, discrepancy fixes, MultiBody trade-off
 docs/nesc_errata.md               Complete 16-item catalog of NESC doc mistakes, mismatches, and archive defects
 notebooks/colab_gpu_benchmark.ipynb  Google Colab GPU benchmark (JAX vmap+jit RK4 rollouts & batched AD Jacobians)
 third_party/simupy_flight/        Unmodified NASA nesc_testcase_helper.py + NOSA-1.3 LICENSE & NOTICE.md
 tests/                            Unit, codegen/AD, plotting, RocketPy, site link-check & 37-case pytest suite
+pyproject.toml                    Pytest pythonpath and Ruff linter configuration
 ```
 
 ### Minimal States (No `Modelica.Mechanics.MultiBody` Overhead)
@@ -102,7 +108,7 @@ tests/                            Unit, codegen/AD, plotting, RocketPy, site lin
 
 Control inputs: `RocketPlant6DOF` (`N_U = 9` scalarized: staging flags + `F_ctrl_b`, `M_ctrl_b`); `OrbitalSpacecraft6DOF` (`N_U = 6` scalarized: `F_ctrl_b`, `M_ctrl_b`); `RocketPyPlant6DOF` (`N_U = 7` scalarized: `motor_on` + `F_aero_ext_b`, `M_aero_ext_b`). For closed-loop navigation, `StrapdownINS` adds a 16-state IMU-origin model (`r_imu_eci[3]`, `v_imu_eci[3]`, `q_ib[4]`, `b_g[3]`, `b_a[3]`) with `N_U = 6` IMU inputs (`f_imu_b[3]`, `omega_imu_b[3]`) and fixed GPS lever-arm outputs.
 
-See [docs/chapter1_study.md](docs/chapter1_study.md) for why explicit quaternion EOMs are used instead of `Modelica.Mechanics.MultiBody` in Rumoca 0.11.1, and for the analytical proof of jet damping (`k_jet = 0.5`).
+See [docs/nesc_formulation.md](docs/nesc_formulation.md) for why explicit quaternion EOMs are used instead of `Modelica.Mechanics.MultiBody` in Rumoca 0.11.1, and for the analytical proof of jet damping (`k_jet = 0.5`).
 
 ---
 
@@ -149,7 +155,7 @@ make pipeline
 Individual `Makefile` targets: `make fetch`, `make rocketpy-fetch`, `make all`, `make sim`, `make ascent-orbit`, `make validate`, `make simupy-plots`, `make rocketpy-validate`, `make rocketpy-mc`, `make test`, `make benchmark`, `make pages`, `make secret-check`, and `make clean`.
 
 ### Automated CI Pipelines (GitHub Actions)
-- **[`.github/workflows/ci.yml`](.github/workflows/ci.yml):** Runs on pushes and PRs to `main` (and manual dispatch). Executes **Gitleaks** (`gitleaks/gitleaks-action@v3`) secret scanning and internal path hygiene, caches NESC and RocketPy reference data (`nesc-ref-v4`), compiles all Modelica plants to C99/CasADi/JAX, runs C99 and Python check-cases, RocketPy real-flight validations and Calisto Monte Carlo CPU benchmarks, SimuPy-style plots, `pytest` (JUnit XML), HIL/JAX benchmarks, builds `build/site/` via `python/build_pages.py`, and uploads `rumoca-6dof-artifacts` and `pages-site`.
+- **[`.github/workflows/ci.yml`](.github/workflows/ci.yml):** Runs on pushes and PRs to `main` (and manual dispatch). Executes **Gitleaks** (`gitleaks/gitleaks-action@v3`) secret scanning and internal path hygiene, caches NESC and RocketPy reference data (`nesc-ref-v4`), compiles all Modelica plants to C99/CasADi/JAX, runs C99 and Python check-cases, RocketPy real-flight validations and Calisto Monte Carlo CPU benchmarks, SimuPy-style plots, `pytest` (JUnit XML), HIL/JAX benchmarks, builds `build/site/` via `python3 -m validation.pages`, and uploads `rumoca-6dof-artifacts` and `pages-site`.
 - **[`.github/workflows/pages.yml`](.github/workflows/pages.yml):** Deploys the `pages-site` artifact from each successful `6-DoF CI Pipeline` run on `main` (or manual dispatch) directly to [GitHub Pages](https://zuorenchen.github.io/rumoca-6dof-rocket-check-case/).
 - **[`.github/workflows/rumoca-compat.yml`](.github/workflows/rumoca-compat.yml):** Runs weekly (Mondays 06:00 UTC) and on manual dispatch against the latest PyPI `rumoca` release to catch upstream compiler regressions early.
 

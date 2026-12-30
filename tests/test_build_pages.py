@@ -1,18 +1,16 @@
-"""Tests for the static GitHub Pages validation site generator (`python/build_pages.py`)."""
+"""Tests for the static GitHub Pages validation site generator (`validation/pages`)."""
 
 from __future__ import annotations
 
 import json
-import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "python"))
+from validation import pages as build_pages
 
-import build_pages
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class _LinkAndImgParser(HTMLParser):

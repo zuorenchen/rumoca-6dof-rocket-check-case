@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -13,14 +12,10 @@ rocketpy = pytest.importorskip("rocketpy")
 from rocketpy.mathutils.vector_matrix import Matrix
 from rocketpy.tools import euler313_to_quaternions
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-if str(REPO_ROOT / "python") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "python"))
+from sim.py.ic_builder import build_eci_ic
+from sim.py.plant_wrapper import CPlant
 
-from c_plant_wrapper import CPlant
-from ic_builder import build_eci_ic
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 from rocketpy_bridge.c_runner import (
     RocketPyCRunner,

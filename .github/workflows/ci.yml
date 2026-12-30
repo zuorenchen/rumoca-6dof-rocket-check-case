@@ -73,13 +73,13 @@ jobs:
         run: make sim
 
       - name: Validate against NESC datasets and generate plots
-        run: python3 python/compare.py --markdown-summary "$GITHUB_STEP_SUMMARY"
+        run: python3 -m validation.nesc --markdown-summary "$GITHUB_STEP_SUMMARY"
 
       - name: Generate SimuPy-Flight-style comparison plots
-        run: python3 python/simupy_plots.py
+        run: python3 -m validation.simupy_plots
 
       - name: Run two-stage rocket ascent-to-orbit simulation
-        run: python3 python/run_ascent_to_orbit.py
+        run: python3 -m sim.py.ascent
 
       - name: Validate RocketPy real-flight ascents
         run: make rocketpy-validate
@@ -91,10 +91,10 @@ jobs:
         run: pytest -v --junitxml=results/junit.xml
 
       - name: Run HIL (C99) and ML (JAX) benchmarks
-        run: python3 python/benchmark.py --c-runs 50 --markdown-summary "$GITHUB_STEP_SUMMARY"
+        run: python3 -m validation.benchmark --c-runs 50 --markdown-summary "$GITHUB_STEP_SUMMARY"
 
       - name: Build static validation site for GitHub Pages
-        run: python3 python/build_pages.py --output-dir build/site
+        run: python3 -m validation.pages --output-dir build/site
 
       - name: Upload validation plots, test results, and generated code
         if: always()

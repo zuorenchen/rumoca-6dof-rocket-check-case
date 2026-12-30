@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Compile RocketModel Modelica plants via Rumoca into C, CasADi, JAX, and Rust targets."""
+
+from __future__ import annotations
+
+import importlib.metadata
+import json
+import re
+import subprocess
+from pathlib import Path
+
+import rumoca
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+MODELICA_ROOT = REPO_ROOT
+BUILD_DIR = REPO_ROOT / "build"
+MANIFEST_PATH = BUILD_DIR / "plants_manifest.json"
+
+PLANTS = [
+    ("RocketModel/Plant/RocketPlant6DOF.mo", "RocketModel.Plant.RocketPlant6DOF", "rocket"),
+    ("RocketModel/Plant/PassiveSphere6DOF.mo", "RocketModel.Plant.PassiveSphere6DOF", "sphere"),
+    ("RocketModel/Plant/PassiveBrick6DOF.mo", "RocketModel.Plant.PassiveBrick6DOF", "brick"),
+    ("RocketModel/Plant/OrbitalSpacecraft6DOF.mo", "RocketModel.Plant.OrbitalSpacecraft6DOF", "orbital"),
+    ("RocketModel/Plant/RocketPyPlant6DOF.mo", "RocketModel.Plant.RocketPyPlant6DOF", "rocketpy"),
+    ("RocketModel/Navigation/StrapdownINS.mo", "RocketModel.Navigation.StrapdownINS", "ins"),
+]
+
+
+def _parse_plant_dims(c_hdr: Path, jax_path: Path) -> dict[str, int]:
+    hdr_text = c_hdr.read_text(encoding="utf-8")
+    m_y = re.search(r"Y_LEN\s*=\s*(\d+)", hdr_text)
+    m_p = re.search(r"P_LEN\s*=\s*(\d+)", hdr_text)
+    m_d = re.search(r"DERIVATIVE_LEN\s*=\s*(\d+)", hdr_text)
+    jax_text = jax_path.read_text(encoding="utf-8")
+    m_u = re.search(r"^N_U\s*=\s*(\d+)", jax_text, re.MULTILINE)
+    m_np = re.search(r"^N_P\s*=\s*(\d+)", jax_text, re.MULTILINE)
+    if not (m_y and m_p and m_d and m_u and m_np):
+        raise ValueError(f"Could not parse dimensions from {c_hdr} / {jax_path}")
+    return {
+        "n_states": int(m_d.group(1)),
+        "n_inputs": int(m_u.group(1)),
+        "n_params": int(m_np.group(1)),
+        "y_len": int(m_y.group(1)),
+        "p_len": int(m_p.group(1)),
+    }
+
+
+def _load_manifest() -> dict[str, dict[str, object]]:
+    if not MANIFEST_PATH.exists():
+        return {}
+    data = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    return {entry["short"]: entry for entry in data.get("plants", []) if "short" in entry}
+
+
+def _write_manifest(entries_by_short: dict[str, dict[str, object]]) -> None:
+    ordered = [entries_by_short[short] for _, _, short in PLANTS if short in entries_by_short]
+    payload = {
+        "rumoca_version": importlib.metadata.version("rumoca"),
+        "plants": ordered,
+    }
+    MANIFEST_PATH.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    print(f"         wrote {MANIFEST_PATH.relative_to(REPO_ROOT)}")
+
+
+def build_all(only: set[str] | None = None) -> None:
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    entries = _load_manifest()
+    for rel_mo, qname, short in PLANTS:
+        if only and short not in only:
+            continue
+        mo_path = MODELICA_ROOT / rel_mo
+        short_name = qname.split(".")[-1]
+        print(f"[rumoca] Compiling {qname}")
+        # Fresh Session per model avoids duplicate top-level Constants.mo caching in Rumoca 0.11.1.
+        sess = rumoca.Session(roots=[str(MODELICA_ROOT)])
+        model = sess.load(str(mo_path), model=qname)
+        st = model.structure()
+        print(f"         structure: {st}")
+        assert st.is_balanced and st.is_matched and st.n_algebraic_loops == 0
+
+        # Emit C, CasADi, and JAX targets
+        c_dir = BUILD_DIR / f"c_{short}"
+        c_dir.mkdir(parents=True, exist_ok=True)
+        c_res = model.codegen("c-ode")
+        c_files = []
+        c_hdr: Path | None = None
+        for f in c_res.files:
+            out_path = c_dir / Path(f.path).name
+            out_path.write_text(f.content)
+            if out_path.suffix == ".c":
+                c_files.append(out_path)
+            elif out_path.suffix == ".h":
+                c_hdr = out_path
+            print(f"         wrote {out_path.relative_to(REPO_ROOT)}")
+
+        jax_path: Path | None = None
+        for tgt, subdir, suffix in [
+            ("casadi-ode", "casadi", "_casadi.py"),
+            ("jax-ode", "jax", "_jax.py"),
+        ]:
+            tdir = BUILD_DIR / subdir
+            tdir.mkdir(parents=True, exist_ok=True)
+            content = model.render(tgt)
+            out_path = tdir / f"{short_name}{suffix}"
+            out_path.write_text(content)
+            if tgt == "jax-ode":
+                jax_path = out_path
+            print(f"         wrote {out_path.relative_to(REPO_ROOT)}")
+
+        # Compile shared library with -O3 for ctypes/Julia C ABI
+        so_path = BUILD_DIR / f"lib{short}_plant.so"
+        cmd = ["gcc", "-O3", "-fPIC", "-shared", "-I", str(c_dir), *[str(p) for p in c_files], "-lm", "-o", str(so_path)]
+        subprocess.run(cmd, check=True)
+        print(f"         built {so_path.relative_to(REPO_ROOT)}")
+
+        assert c_hdr is not None and jax_path is not None
+        dims = _parse_plant_dims(c_hdr, jax_path)
+        entries[short] = {
+            "qname": qname,
+            "short": short,
+            **dims,
+            "balanced": bool(st.is_balanced),
+            "matched": bool(st.is_matched),
+            "n_algebraic_loops": int(st.n_algebraic_loops),
+            "targets": ["c-ode", "casadi-ode", "jax-ode", "rust-fixed-ode"],
+        }
+    _write_manifest(entries)
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--only", nargs="*", help="Optional subset of short plant names to compile")
+    args = parser.parse_args()
+    build_all(set(args.only) if args.only else None)

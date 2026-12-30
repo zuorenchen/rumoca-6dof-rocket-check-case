@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "python"))
-
-import run_ascent_to_orbit as ato
+import sim.py.ascent as ato
 
 
 def test_nominal_case17_continuation_reenters_earth() -> None:
@@ -47,8 +43,9 @@ def test_two_stage_rocket_achieves_and_sustains_orbit(tmp_path: Path) -> None:
 def test_tvc_actuator_lpf_cone_clamp_and_wrench() -> None:
     import math
 
-    import gnc_hardware as hw
     import numpy as np
+
+    from sim.py import hardware as hw
 
     act = hw.TVCActuator(hw.TVCActuatorSpec(cutoff_hz=5.0, max_gimbal_deg=15.0, cone_clamp=True))
     # Exact 5 Hz 1st-order LPF step response
@@ -72,9 +69,10 @@ def test_tvc_actuator_lpf_cone_clamp_and_wrench() -> None:
 
 
 def test_sensor_lever_arm_and_staging_continuity() -> None:
-    import gnc_controller as gc
-    import gnc_hardware as hw
     import numpy as np
+
+    from controller import gnc as gc
+    from sim.py import hardware as hw
 
     r_s1 = np.array([6378137.0, 120.0, -45.0])
     v_s1 = np.array([50.0, 1200.0, 15.0])
@@ -111,9 +109,10 @@ def test_sensor_lever_arm_and_staging_continuity() -> None:
 
 
 def test_mekf_and_ukf_consistency_short_segment() -> None:
-    import gnc_controller as gc
-    import gnc_hardware as hw
     import numpy as np
+
+    from controller import gnc as gc
+    from sim.py import hardware as hw
 
     backend = gc.RumocaINSBackend()
     x0 = np.array(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import sys
 from pathlib import Path
 
 import casadi as ca
@@ -13,12 +12,10 @@ import numpy as np
 import pytest
 import rumoca
 
+from sim.py.ic_builder import build_eci_ic
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "python"))
-
-from ic_builder import build_eci_ic
-
-MODELICA_ROOT = REPO_ROOT / "modelica"
+MODELICA_ROOT = REPO_ROOT
 BUILD_DIR = REPO_ROOT / "build"
 
 
@@ -33,12 +30,12 @@ def _load_mod(path: Path, name: str):
 @pytest.mark.parametrize(
     "rel_mo,qname,expected_n_states",
     [
-        ("RocketSim/Plant/RocketPlant6DOF.mo", "RocketSim.Plant.RocketPlant6DOF", 14),
-        ("RocketSim/Plant/PassiveSphere6DOF.mo", "RocketSim.Plant.PassiveSphere6DOF", 13),
-        ("RocketSim/Plant/PassiveBrick6DOF.mo", "RocketSim.Plant.PassiveBrick6DOF", 13),
-        ("RocketSim/Plant/OrbitalSpacecraft6DOF.mo", "RocketSim.Plant.OrbitalSpacecraft6DOF", 13),
-        ("RocketSim/Plant/RocketPyPlant6DOF.mo", "RocketSim.Plant.RocketPyPlant6DOF", 13),
-        ("RocketSim/Navigation/StrapdownINS.mo", "RocketSim.Navigation.StrapdownINS", 16),
+        ("RocketModel/Plant/RocketPlant6DOF.mo", "RocketModel.Plant.RocketPlant6DOF", 14),
+        ("RocketModel/Plant/PassiveSphere6DOF.mo", "RocketModel.Plant.PassiveSphere6DOF", 13),
+        ("RocketModel/Plant/PassiveBrick6DOF.mo", "RocketModel.Plant.PassiveBrick6DOF", 13),
+        ("RocketModel/Plant/OrbitalSpacecraft6DOF.mo", "RocketModel.Plant.OrbitalSpacecraft6DOF", 13),
+        ("RocketModel/Plant/RocketPyPlant6DOF.mo", "RocketModel.Plant.RocketPyPlant6DOF", 13),
+        ("RocketModel/Navigation/StrapdownINS.mo", "RocketModel.Navigation.StrapdownINS", 16),
     ],
 )
 def test_minimal_states_and_all_targets_compile(rel_mo: str, qname: str, expected_n_states: int) -> None:
@@ -195,7 +192,7 @@ def test_rocketpy_plant_casadi_and_jax_ad() -> None:
 
 
 def test_strapdown_ins_ad_and_c_jacobians() -> None:
-    import gnc_controller as gc
+    from controller import gnc as gc
 
     backend = gc.RumocaINSBackend()
     assert backend._c_jac_lib is not None

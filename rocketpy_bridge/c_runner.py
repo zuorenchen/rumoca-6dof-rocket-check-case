@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from c_plant_wrapper import CPlant
+
+from sim.py.plant_wrapper import CPlant
 
 from ._common import REPO_ROOT
 from .extractor import RocketPyExtractedParams
@@ -19,7 +20,7 @@ DEFAULT_RUNNER_SO = REPO_ROOT / "build" / "librocketpy_runner.so"
 
 
 class RocketPyAscentConfigC(ctypes.Structure):
-    """Exact C ABI mirror of `RocketPyAscentConfig` in `sim/rocketpy_c_runner.c`."""
+    """Exact C ABI mirror of `RocketPyAscentConfig` in `sim/c/rocketpy_c_runner.c`."""
 
     _fields_ = [
         ("lat_deg", ctypes.c_double),
@@ -55,7 +56,7 @@ class RocketPyAscentConfigC(ctypes.Structure):
 
 
 class RocketPyAscentSummaryC(ctypes.Structure):
-    """Exact C ABI mirror of `RocketPyAscentSummary` in `sim/rocketpy_c_runner.c`."""
+    """Exact C ABI mirror of `RocketPyAscentSummary` in `sim/c/rocketpy_c_runner.c`."""
 
     _fields_ = [
         ("apogee_msl_m", ctypes.c_double),
