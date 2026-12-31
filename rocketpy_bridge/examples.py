@@ -20,6 +20,8 @@ from rocketpy.stochastic import (
     StochasticTrapezoidalFins,
 )
 
+from rocket_params import G0_STD
+
 from ._common import FT2M
 from .fetch_examples import ROCKETPY_REF_DIR, fetch_rocketpy_examples
 
@@ -218,7 +220,7 @@ def build_ndrt_2020(ref_dir: Path = ROCKETPY_REF_DIR) -> RocketPyFlightCase:
 def build_cavour(ref_dir: Path = ROCKETPY_REF_DIR) -> RocketPyFlightCase:
     """PoliTo Cavour (EuRoC 2023) — Cesaroni L995, Mach-dependent RASAero II drag curves."""
     d = _ensure_data(ref_dir) / "data"
-    env = Environment(gravity=9.80665, latitude=39.388692, longitude=-8.287814, date=(2023, 10, 13, 13), elevation=150)
+    env = Environment(gravity=G0_STD, latitude=39.388692, longitude=-8.287814, date=(2023, 10, 13, 13), elevation=150)
     _set_reanalysis(env, d / "weather" / "euroc_2023_all_windows.nc")
     env.max_expected_height = 4000
 
@@ -284,7 +286,7 @@ def build_cavour(ref_dir: Path = ROCKETPY_REF_DIR) -> RocketPyFlightCase:
 def build_camoes(ref_dir: Path = ROCKETPY_REF_DIR) -> RocketPyFlightCase:
     """Técnico Camões (EuRoC 2023) — custom M motor, recorded AirBrakes actuation via F_aero_ext_bx, GNSS track."""
     d = _ensure_data(ref_dir) / "data"
-    env = Environment(gravity=9.80665, date=(2023, 10, 14, 14), latitude=39.3900032043457, longitude=-8.2895383834838, elevation=107)
+    env = Environment(gravity=G0_STD, date=(2023, 10, 14, 14), latitude=39.3900032043457, longitude=-8.2895383834838, elevation=107)
     _set_reanalysis(env, d / "weather" / "euroc_2023_all_windows.nc")
     env.max_expected_height = 4000
 
