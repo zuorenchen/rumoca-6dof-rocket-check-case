@@ -24,6 +24,8 @@ def _parse_mo_scalars(path: Path) -> dict[str, float]:
     text = path.read_text(encoding="utf-8")
     for m in re.finditer(r"^\s*constant\s+Real\s+(\w+)\s*=\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*[;\"]", text, re.MULTILINE):
         out[m.group(1)] = float(m.group(2))
+    for m in re.finditer(r"^\s+(\w+)\s*=\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*[,)]?\s*$", text, re.MULTILINE):
+        out.setdefault(m.group(1), float(m.group(2)))
     return out
 
 
@@ -42,6 +44,7 @@ def test_generated_params_up_to_date() -> None:
 def test_constants_match_across_mo_c_and_python() -> None:
     mo_c = _parse_mo_scalars(REPO_ROOT / "RocketModel" / "Constants.mo")
     mo_v = _parse_mo_scalars(REPO_ROOT / "RocketModel" / "Generated" / "VehicleNESC.mo")
+    mo_e = _parse_mo_scalars(REPO_ROOT / "RocketModel" / "Generated" / "VehicleElectron.mo")
     c_m = _parse_c_macros(REPO_ROOT / "controller" / "gnc_c" / "gnc_params.h")
 
     checks = [
@@ -87,6 +90,22 @@ def test_constants_match_across_mo_c_and_python() -> None:
     for mo_k, c_k, py_v in veh_checks:
         assert math.isclose(mo_v[mo_k], py_v, rel_tol=0.0, abs_tol=0.0), mo_k
         assert math.isclose(c_m[c_k], py_v, rel_tol=0.0, abs_tol=0.0), c_k
+
+    ve = rp.VEHICLE_ELECTRON
+    el_checks = [
+        ("s1_m_full", "GNC_EL_S1_M_FULL", ve["stage1"]["m_full_kg"]),
+        ("s1_m_empty", "GNC_EL_S1_M_EMPTY", ve["stage1"]["m_empty_kg"]),
+        ("s1_thrust_n", "GNC_EL_S1_THRUST_N", ve["stage1"]["thrust_n"]),
+        ("s1_isp_s", "GNC_EL_S1_ISP_S", ve["stage1"]["isp_s"]),
+        ("s2_m_full", "GNC_EL_S2_M_FULL", ve["stage2"]["m_full_kg"]),
+        ("s2_m_empty", "GNC_EL_S2_M_EMPTY", ve["stage2"]["m_empty_kg"]),
+        ("s2_thrust_n", "GNC_EL_S2_THRUST_N", ve["stage2"]["thrust_n"]),
+        ("s2_isp_s", "GNC_EL_S2_ISP_S", ve["stage2"]["isp_s"]),
+        ("throttle_min", "GNC_EL_MIN_THROTTLE", ve["throttle"]["min_throttle"]),
+    ]
+    for mo_k, c_k, py_v in el_checks:
+        assert math.isclose(mo_e[mo_k], float(py_v), rel_tol=0.0, abs_tol=0.0), mo_k
+        assert math.isclose(c_m[c_k], float(py_v), rel_tol=0.0, abs_tol=0.0), c_k
 
 
 def test_cm_station_and_inertia_parity_mo_py_c(tmp_path: Path) -> None:

@@ -1,0 +1,178 @@
+# Electron-class two-stage LOX/RP-1 reference rocket (200 kg payload -> 400 km circular orbit).
+# Single throttleable + TVC-gimbaled engine per stage; L = 18.0 m, D = 1.20 m (L/D = 15).
+# Regenerate derived Modelica/C files with: python3 -m tools.gen_params
+
+[vehicle]
+radius_m = 0.60
+length_m = 18.0
+payload_kg = 200.0
+fairing_kg = 50.0
+coast_duration_s = 12.0        # Nominal short liquid interstage coast [s]
+k_jet = 0.5                    # Exhaust angular-momentum loss fraction [-]
+is_liquid = true
+use_slender_aero = true
+
+[stage1]
+m_full_kg = 13160.0            # 9450 prop + 950 S1 dry + 50 fairing + 2710 S2 full
+m_empty_kg = 3710.0            # Burnout before staging (retains S1 dry + fairing + S2 full)
+ixx_full_kgm2 = 2424.4
+ixx_empty_kgm2 = 834.9
+iyy_full_kgm2 = 205953.7
+iyy_empty_kgm2 = 61035.2
+xcg_full_m = 9.889
+xcg_empty_m = 5.919
+xmrc_m = 9.889
+thrust_n = 224000.0            # Vacuum thrust [N] (SL = 198.7 kN with A_e = 0.25 m^2)
+isp_s = 315.0                  # Vacuum Isp [s]
+nozzle_area_m2 = 0.25          # Nozzle exit area for atmospheric pressure thrust loss [m^2]
+x_noz_vrs_m = 17.5
+
+[stage2]
+m_full_kg = 2710.0             # 2250 prop + 260 S2 dry + 200 payload (post-fairing jettison)
+m_empty_kg = 460.0             # 260 dry + 200 payload
+ixx_full_kgm2 = 488.6
+ixx_empty_kgm2 = 110.2
+iyy_full_kgm2 = 2656.1
+iyy_empty_kgm2 = 1230.6
+xcg_full_m = 3.872
+xcg_empty_m = 3.154
+xmrc_m = 3.872
+thrust_n = 28000.0             # Vacuum thrust [N]
+isp_s = 343.0                  # Vacuum Isp [s]
+nozzle_area_m2 = 0.0
+x_noz_vrs_m = 6.0
+
+[aero]
+s_ref_m2 = 1.1309733552923256  # pi * (0.60 m)^2
+x_cp_vrs_m = 4.5               # Finless slender-body CP forward of S1 CM [m]
+c_n_alpha_rad = 2.4            # Normal force curve slope [1/rad]
+c_d0_sub = 0.28                # Subsonic/supersonic baseline axial drag coeff [-]
+c_d0_trans_amp = 0.24          # Transonic wave-drag bump amplitude (peak ~0.52 at M=1.05) [-]
+
+[throttle]
+min_throttle = 0.40
+tau_s = 0.05
+
+[tvc]
+cutoff_hz = 5.0
+max_gimbal_deg = 8.0
+cone_clamp = 1.0
+
+[slosh]
+# Dodge / NASA SP-106 cylindrical tank 1st lateral mode (xi_1 = 1.84118)
+xi1 = 1.84118
+tank_radius_m = 0.58
+a_x_min_mps2 = 0.05            # Smooth floor for axial acceleration during coast [m/s^2]
+of_ratio = 2.27                # LOX / RP-1 mixture ratio by mass
+rho_lox_kg_m3 = 1141.0
+rho_rp1_kg_m3 = 810.0
+s1_lox_x_bot_vrs_m = 12.74
+s1_rp1_x_bot_vrs_m = 16.38
+s2_lox_x_bot_vrs_m = 4.30
+s2_rp1_x_bot_vrs_m = 5.26
+s1_lox_zeta = 0.03
+s1_rp1_zeta = 0.03
+s2_lox_zeta = 0.03
+s2_rp1_zeta = 0.03
+
+[flex]
+# CFRP monocoque (R=0.60 m, t=4 mm, E_eff=65 GPa, EI=176.4 MN*m^2)
+# Stage 1: L=18.0 m free-free Euler-Bernoulli beam (phi(nose)=+1.0, M_gen = 0.25 * m)
+# Stage 2: payload + PAF cantilever lateral modes (RK4-stable at dt_int=2.5 ms)
+gen_mass_frac = 0.25
+s1_f1_full_hz = 5.40
+s1_f1_empty_hz = 10.17
+s1_zeta1 = 0.008
+s1_f2_full_hz = 14.88
+s1_f2_empty_hz = 28.03
+s1_zeta2 = 0.010
+s1_phi1_imu = 0.3120
+s1_phi1_cp = -0.0992
+s1_phi1_lox = -0.5805
+s1_phi1_rp1 = 0.1676
+s1_phi1_noz = 0.8709
+s1_sig1_imu = -0.2453
+s1_sig1_noz = 0.2581
+s1_phi2_imu = -0.1175
+s1_phi2_cp = -0.5847
+s1_phi2_lox = 0.2900
+s1_phi2_rp1 = 0.3130
+s1_phi2_noz = -0.7818
+s1_sig2_imu = -0.3526
+s1_sig2_noz = -0.4359
+
+s2_f1_full_hz = 18.0
+s2_f1_empty_hz = 25.0
+s2_zeta1 = 0.015
+s2_f2_full_hz = 35.0
+s2_f2_empty_hz = 40.0
+s2_zeta2 = 0.020
+s2_phi1_imu = 0.20
+s2_phi1_cp = 0.0
+s2_phi1_lox = -0.15
+s2_phi1_rp1 = 0.10
+s2_phi1_noz = 0.35
+s2_sig1_imu = -0.12
+s2_sig1_noz = 0.15
+s2_phi2_imu = -0.08
+s2_phi2_cp = 0.0
+s2_phi2_lox = 0.10
+s2_phi2_rp1 = 0.08
+s2_phi2_noz = -0.25
+s2_sig2_imu = -0.15
+s2_sig2_noz = -0.20
+
+[imu]
+name = "LN200S"
+pos_vrs_m = [2.7, 0.0, 0.0]    # Forward of S1 Mode 1 node (~4.0 m) -> non-collocated bending
+rate_hz = 200.0
+gyro_range_deg_s = 1000.0
+gyro_arw_deg_sqrthr = 0.07
+gyro_bias_repeat_deg_hr = 1.0
+gyro_bias_instab_deg_hr = 0.15
+gyro_bias_tau_s = 3600.0
+gyro_sf_ppm = 100.0
+gyro_misalign_mrad = 0.1
+accel_range_g = 40.0
+accel_vrw_ug_sqrthz = 35.0
+accel_bias_repeat_ug = 300.0
+accel_bias_instab_ug = 50.0
+accel_bias_tau_s = 3600.0
+accel_sf_ppm = 300.0
+accel_misalign_mrad = 0.1
+
+[gps]
+name = "TR2S_LEO_LV"
+pos_vrs_m = [2.6, 0.0, -0.6]
+rate_hz = 5.0
+pos_noise_m = 1.5
+pos_bias_sigma_m = 1.0
+pos_bias_tau_s = 60.0
+vel_noise_mps = 0.05
+latency_s = 0.0
+
+[guidance]
+target_alt_m = 400000.0
+vertical_rise_s = 5.0
+kick_end_s = 22.0
+kick_bias_deg = 12.0
+s1_hold_before_bo_s = 2.0
+s1_apogee_trim_gain_deg_per_km = 0.0
+s1_apogee_trim_max_deg = 3.0
+peg_freeze_tgo_s = 3.0
+max_gems_yaw_deg = 0.0         # Liquid stage uses throttle + commanded SECO (no yaw weave)
+max_axial_g = 4.5
+max_q_throttle = 0.65
+max_q_start_s = 30.0
+max_q_end_s = 60.0
+
+[control]
+kp_rad_s = 1.6
+kd_rad_s = 4.0
+max_slew_deg_s = 30.0
+max_gimbal_deg = 8.0
+notch_enabled = true
+notch_f0_s1_hz = 7.2
+notch_bw_hz = 3.5
+notch_depth_db = -30.0
+lpf_cutoff_hz = 10.0

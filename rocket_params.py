@@ -22,6 +22,7 @@ def load_params(overrides: dict[str, dict[str, Any]] | None = None) -> dict[str,
         "constants": load_toml_section("constants.toml"),
         "environment": load_toml_section("environment.toml"),
         "vehicle_nesc": load_toml_section("vehicle_nesc.toml"),
+        "vehicle_electron": load_toml_section("vehicle_electron.toml"),
     }
     if overrides:
         bundle = copy.deepcopy(bundle)
@@ -38,6 +39,16 @@ def load_params(overrides: dict[str, dict[str, Any]] | None = None) -> dict[str,
 CONSTANTS = load_toml_section("constants.toml")
 ENVIRONMENT = load_toml_section("environment.toml")
 VEHICLE_NESC = load_toml_section("vehicle_nesc.toml")
+VEHICLE_ELECTRON = load_toml_section("vehicle_electron.toml")
+
+
+def get_vehicle_params(name: str = "nesc") -> dict[str, Any]:
+    """Return raw TOML dictionary for ``'nesc'`` or ``'electron'``."""
+    if name == "nesc":
+        return VEHICLE_NESC
+    if name == "electron":
+        return VEHICLE_ELECTRON
+    raise ValueError(f"Unknown vehicle {name!r}; expected 'nesc' or 'electron'")
 
 # Physical & geodetic constants
 PI: float = float(CONSTANTS["math"]["pi"])
