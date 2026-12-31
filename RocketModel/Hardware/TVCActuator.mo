@@ -18,6 +18,7 @@ model TVCActuator "Toggleable two-axis gimbaled-nozzle TVC actuator with 1st-ord
   Real thrust_n "Instantaneous axial thrust magnitude [N]";
   Real x_cm "Longitudinal CM station aft of nose [m] (VRS +X aft)";
   Real staged_cmd "0 = Stage 1 attached, 1 = Stage 1 jettisoned";
+  Real theta_noz_flex[2] "Structural bending slope perturbation at nozzle {dy, dz} [rad]";
 
   // Continuous actuator states: achieved gimbal angles [delta_y, delta_z] [rad]
   Real delta[2](start = delta_start, each fixed = true) "Achieved gimbal angles [rad]";
@@ -40,6 +41,7 @@ protected
   Real eff_box[2];
   Real cy; Real sy;
   Real cz; Real sz;
+  Real dy_tot; Real dz_tot;
   Real x_noz;
   Real t_pos;
 
@@ -67,12 +69,14 @@ equation
   delta_eff[1] = enabled * (cone_clamp * (delta[1] * eff_scale) + (1.0 - cone_clamp) * eff_box[1]);
   delta_eff[2] = enabled * (cone_clamp * (delta[2] * eff_scale) + (1.0 - cone_clamp) * eff_box[2]);
 
-  // Incremental wrench relative to axial +T along +x_b
+  // Incremental wrench relative to axial +T along +x_b (includes structural nozzle rotation)
   t_pos = enabled * max(thrust_n, 0.0);
-  cy = cos(delta_eff[1]);
-  sy = sin(delta_eff[1]);
-  cz = cos(delta_eff[2]);
-  sz = sin(delta_eff[2]);
+  dy_tot = delta_eff[1] + theta_noz_flex[1];
+  dz_tot = delta_eff[2] + theta_noz_flex[2];
+  cy = cos(dy_tot);
+  sy = sin(dy_tot);
+  cz = cos(dz_tot);
+  sz = sin(dz_tot);
   F_ctrl_b[1] = t_pos * (cy * cz - 1.0);
   F_ctrl_b[2] = -t_pos * cy * sz;
   F_ctrl_b[3] = t_pos * sy;

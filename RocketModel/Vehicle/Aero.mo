@@ -195,4 +195,55 @@ package Aero "Clamped 1-D aero lookup tables from twostage_aero.dml with optiona
       Mz_mrc - dxcg_fwd * F_aero_b[2]
     };
   end aeroMomentCmBody;
+
+  function slenderForceBody "Axisymmetric finless slender launcher force {Fx, Fy, Fz} [N]"
+    input Real v_rel_b[3];
+    input Real qbar;
+    input Real mach;
+    input Real S_ref_in;
+    input Real cn_alpha;
+    input Real cd0_sub;
+    input Real cd0_trans_amp;
+    output Real F_b[3];
+  protected
+    Real u; Real v; Real w;
+    Real V;
+    Real sin_a; Real sin_b;
+    Real alpha_t;
+    Real dm;
+    Real cd0;
+    Real cd;
+    Real qS;
+    Real c_ax;
+    Real cy; Real cz;
+  algorithm
+    u := v_rel_b[1];
+    v := v_rel_b[2];
+    w := v_rel_b[3];
+    V := sqrt(u * u + v * v + w * w + 1.0e-12);
+    sin_a := w / V;
+    sin_b := v / V;
+    alpha_t := sqrt(sin_a * sin_a + sin_b * sin_b + 1.0e-24);
+    dm := (mach - 1.05) / 0.25;
+    cd0 := cd0_sub + cd0_trans_amp * exp(-dm * dm);
+    cd := cd0 + cn_alpha * alpha_t * alpha_t;
+    c_ax := -cd;
+    cy := -cn_alpha * sin_b;
+    cz := -cn_alpha * sin_a;
+    qS := qbar * S_ref_in;
+    F_b := {qS * c_ax, qS * cy, qS * cz};
+  end slenderForceBody;
+
+  function slenderMomentCmBody "Moment about CM from normal force acting at x_cp_vrs [m]"
+    input Real F_aero_b[3];
+    input Real x_cm_vrs;
+    input Real x_cp_vrs;
+    output Real M_cm_b[3];
+  protected
+    Real x_cp_b;
+  algorithm
+    // r_cp/cm along +x_b = x_cm_vrs - x_cp_vrs (positive when CP forward of CM -> unstable)
+    x_cp_b := x_cm_vrs - x_cp_vrs;
+    M_cm_b := {0.0, -x_cp_b * F_aero_b[3], x_cp_b * F_aero_b[2]};
+  end slenderMomentCmBody;
 end Aero;

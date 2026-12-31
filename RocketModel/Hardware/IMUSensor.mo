@@ -25,6 +25,8 @@ model IMUSensor "Toggleable strapdown IMU truth model with lever-arm kinematics,
   Real x_cm "Longitudinal CM station aft of nose [m] (VRS +X aft)";
   Real omega_b[3] "Body angular rate wrt ECI [rad/s]";
   Real omega_dot_b[3] "Body angular acceleration wrt ECI [rad/s^2]";
+  Real domega_flex_b[3] "Local bending angular rate added in body frame [rad/s]";
+  Real df_flex_b[3] "Local bending specific force added in body frame [m/s^2]";
   Real n_accel_s[3] "Additive accelerometer white noise in sensor frame [m/s^2]";
   Real n_gyro_s[3] "Additive gyro white noise in sensor frame [rad/s]";
   Real w_ba_s[3] "Accel bias Gauss-Markov driving rate [m/s^3]";
@@ -99,17 +101,17 @@ equation
   wxwxr[1] = omega_b[2] * wxr[3] - omega_b[3] * wxr[2];
   wxwxr[2] = omega_b[3] * wxr[1] - omega_b[1] * wxr[3];
   wxwxr[3] = omega_b[1] * wxr[2] - omega_b[2] * wxr[1];
-  f_true_b[1] = f_cm[1] + alpha_xr[1] + wxwxr[1];
-  f_true_b[2] = f_cm[2] + alpha_xr[2] + wxwxr[2];
-  f_true_b[3] = f_cm[3] + alpha_xr[3] + wxwxr[3];
+  f_true_b[1] = f_cm[1] + alpha_xr[1] + wxwxr[1] + df_flex_b[1];
+  f_true_b[2] = f_cm[2] + alpha_xr[2] + wxwxr[2] + df_flex_b[2];
+  f_true_b[3] = f_cm[3] + alpha_xr[3] + wxwxr[3] + df_flex_b[3];
 
-  // C_sb * f_true_b and C_sb * omega_b (explicit scalarization)
+  // C_sb * f_true_b and C_sb * (omega_b + domega_flex_b) (explicit scalarization)
   f_csb[1] = C_sb[1, 1] * f_true_b[1] + C_sb[1, 2] * f_true_b[2] + C_sb[1, 3] * f_true_b[3];
   f_csb[2] = C_sb[2, 1] * f_true_b[1] + C_sb[2, 2] * f_true_b[2] + C_sb[2, 3] * f_true_b[3];
   f_csb[3] = C_sb[3, 1] * f_true_b[1] + C_sb[3, 2] * f_true_b[2] + C_sb[3, 3] * f_true_b[3];
-  w_csb[1] = C_sb[1, 1] * omega_b[1] + C_sb[1, 2] * omega_b[2] + C_sb[1, 3] * omega_b[3];
-  w_csb[2] = C_sb[2, 1] * omega_b[1] + C_sb[2, 2] * omega_b[2] + C_sb[2, 3] * omega_b[3];
-  w_csb[3] = C_sb[3, 1] * omega_b[1] + C_sb[3, 2] * omega_b[2] + C_sb[3, 3] * omega_b[3];
+  w_csb[1] = C_sb[1, 1] * (omega_b[1] + domega_flex_b[1]) + C_sb[1, 2] * (omega_b[2] + domega_flex_b[2]) + C_sb[1, 3] * (omega_b[3] + domega_flex_b[3]);
+  w_csb[2] = C_sb[2, 1] * (omega_b[1] + domega_flex_b[1]) + C_sb[2, 2] * (omega_b[2] + domega_flex_b[2]) + C_sb[2, 3] * (omega_b[3] + domega_flex_b[3]);
+  w_csb[3] = C_sb[3, 1] * (omega_b[1] + domega_flex_b[1]) + C_sb[3, 2] * (omega_b[2] + domega_flex_b[2]) + C_sb[3, 3] * (omega_b[3] + domega_flex_b[3]);
 
   // Calibration matrix M_a/M_g, bias, and white noise
   f_s_raw[1] = M_a[1, 1] * f_csb[1] + M_a[1, 2] * f_csb[2] + M_a[1, 3] * f_csb[3] + b_a_total[1] + n_accel_s[1];
