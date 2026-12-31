@@ -48,6 +48,7 @@ from rocket_params import (
     S2_XNOZ_VRS_M,
     VEHICLE_NESC,
     VEHICLE_RADIUS_M,
+    get_vehicle_params,
 )
 
 __all__ = [
@@ -61,6 +62,7 @@ __all__ = [
     "IMUReading",
     "IMUSpec",
     "LN200S_SPEC",
+    "NotchConfig",
     "S1_BURN_S",
     "S1_IXX_EMPTY",
     "S1_IXX_FULL",
@@ -90,7 +92,9 @@ __all__ = [
     "TR2S_LEO_LV_SPEC",
     "TVCControlGains",
     "VEHICLE_RADIUS_M",
+    "VehicleConfig",
     "cm_x_vrs_m",
+    "get_vehicle_specs",
     "inertia_yy_kgm2",
     "initial_imu_state_from_cm",
     "nozzle_lever_arm_m",
@@ -259,6 +263,161 @@ class TVCControlGains:
     max_gimbal_deg: float = float(_ctrl["max_gimbal_deg"])
 
 
+@dataclass(frozen=True)
+class NotchConfig:
+    enabled: bool = False
+    f0_hz: float = 0.0
+    bw_hz: float = 0.0
+    depth_db: float = -30.0
+    lpf_cutoff_hz: float = 0.0
+    sample_rate_hz: float = 100.0
+
+
+@dataclass(frozen=True)
+class VehicleConfig:
+    is_liquid: bool
+    coast_s: float
+    min_throttle: float
+    max_axial_g: float
+    max_q_throttle: float
+    max_q_start_s: float
+    max_q_end_s: float
+    s1_m_full: float
+    s1_m_empty: float
+    s1_iyy_full: float
+    s1_iyy_empty: float
+    s1_xcg_full: float
+    s1_xcg_empty: float
+    s1_thrust_n: float
+    s1_isp_s: float
+    s1_mdot_kg_s: float
+    s1_burn_s: float
+    s1_x_noz_vrs_m: float
+    s1_nozzle_area_m2: float
+    s2_m_full: float
+    s2_m_empty: float
+    s2_iyy_full: float
+    s2_iyy_empty: float
+    s2_xcg_full: float
+    s2_xcg_empty: float
+    s2_thrust_n: float
+    s2_isp_s: float
+    s2_mdot_kg_s: float
+    s2_burn_s: float
+    s2_x_noz_vrs_m: float
+    s2_nozzle_area_m2: float
+
+
+def get_vehicle_specs(
+    vehicle: str = "nesc",
+    ctrl_rate_hz: float = 100.0,
+) -> tuple[VehicleConfig, IMUSpec, GPSSpec, GuidanceConfig, TVCControlGains, NotchConfig]:
+    """Build flight-software dataclasses from params/vehicle_<name>.toml."""
+    vp = get_vehicle_params(vehicle)
+    veh = vp["vehicle"]
+    s1 = vp["stage1"]
+    s2 = vp["stage2"]
+    thr = vp.get("throttle", {})
+    imu_d = vp["imu"]
+    gps_d = vp["gps"]
+    guid_d = vp["guidance"]
+    ctrl_d = vp["control"]
+
+    s1_mdot = float(s1["thrust_n"]) / (float(s1["isp_s"]) * G0_STD)
+    s2_mdot = float(s2["thrust_n"]) / (float(s2["isp_s"]) * G0_STD)
+    s1_burn = (float(s1["m_full_kg"]) - float(s1["m_empty_kg"])) / s1_mdot
+    s2_burn = (float(s2["m_full_kg"]) - float(s2["m_empty_kg"])) / s2_mdot
+
+    veh_cfg = VehicleConfig(
+        is_liquid=bool(veh.get("is_liquid", False)),
+        coast_s=float(veh["coast_duration_s"]),
+        min_throttle=float(thr.get("min_throttle", 1.0)),
+        max_axial_g=float(guid_d.get("max_axial_g", 0.0)),
+        max_q_throttle=float(guid_d.get("max_q_throttle", 1.0)),
+        max_q_start_s=float(guid_d.get("max_q_start_s", 0.0)),
+        max_q_end_s=float(guid_d.get("max_q_end_s", 0.0)),
+        s1_m_full=float(s1["m_full_kg"]),
+        s1_m_empty=float(s1["m_empty_kg"]),
+        s1_iyy_full=float(s1["iyy_full_kgm2"]),
+        s1_iyy_empty=float(s1["iyy_empty_kgm2"]),
+        s1_xcg_full=float(s1["xcg_full_m"]),
+        s1_xcg_empty=float(s1["xcg_empty_m"]),
+        s1_thrust_n=float(s1["thrust_n"]),
+        s1_isp_s=float(s1["isp_s"]),
+        s1_mdot_kg_s=s1_mdot,
+        s1_burn_s=s1_burn,
+        s1_x_noz_vrs_m=float(s1["x_noz_vrs_m"]),
+        s1_nozzle_area_m2=float(s1.get("nozzle_area_m2", 0.0)),
+        s2_m_full=float(s2["m_full_kg"]),
+        s2_m_empty=float(s2["m_empty_kg"]),
+        s2_iyy_full=float(s2["iyy_full_kgm2"]),
+        s2_iyy_empty=float(s2["iyy_empty_kgm2"]),
+        s2_xcg_full=float(s2["xcg_full_m"]),
+        s2_xcg_empty=float(s2["xcg_empty_m"]),
+        s2_thrust_n=float(s2["thrust_n"]),
+        s2_isp_s=float(s2["isp_s"]),
+        s2_mdot_kg_s=s2_mdot,
+        s2_burn_s=s2_burn,
+        s2_x_noz_vrs_m=float(s2["x_noz_vrs_m"]),
+        s2_nozzle_area_m2=float(s2.get("nozzle_area_m2", 0.0)),
+    )
+    imu_spec = IMUSpec(
+        name=str(imu_d["name"]),
+        pos_vrs_m=tuple(float(v) for v in imu_d["pos_vrs_m"]),
+        rate_hz=float(imu_d["rate_hz"]),
+        gyro_range_deg_s=float(imu_d["gyro_range_deg_s"]),
+        gyro_arw_deg_sqrthr=float(imu_d["gyro_arw_deg_sqrthr"]),
+        gyro_bias_repeat_deg_hr=float(imu_d["gyro_bias_repeat_deg_hr"]),
+        gyro_bias_instab_deg_hr=float(imu_d["gyro_bias_instab_deg_hr"]),
+        gyro_bias_tau_s=float(imu_d["gyro_bias_tau_s"]),
+        gyro_sf_ppm=float(imu_d["gyro_sf_ppm"]),
+        gyro_misalign_mrad=float(imu_d["gyro_misalign_mrad"]),
+        accel_range_g=float(imu_d["accel_range_g"]),
+        accel_vrw_ug_sqrthz=float(imu_d["accel_vrw_ug_sqrthz"]),
+        accel_bias_repeat_ug=float(imu_d["accel_bias_repeat_ug"]),
+        accel_bias_instab_ug=float(imu_d["accel_bias_instab_ug"]),
+        accel_bias_tau_s=float(imu_d["accel_bias_tau_s"]),
+        accel_sf_ppm=float(imu_d["accel_sf_ppm"]),
+        accel_misalign_mrad=float(imu_d["accel_misalign_mrad"]),
+    )
+    gps_spec = GPSSpec(
+        name=str(gps_d["name"]),
+        pos_vrs_m=tuple(float(v) for v in gps_d["pos_vrs_m"]),
+        rate_hz=float(gps_d["rate_hz"]),
+        pos_noise_m=float(gps_d["pos_noise_m"]),
+        pos_bias_sigma_m=float(gps_d["pos_bias_sigma_m"]),
+        pos_bias_tau_s=float(gps_d["pos_bias_tau_s"]),
+        vel_noise_mps=float(gps_d["vel_noise_mps"]),
+        latency_s=float(gps_d["latency_s"]),
+    )
+    guid_cfg = GuidanceConfig(
+        target_alt_m=float(guid_d["target_alt_m"]),
+        vertical_rise_s=float(guid_d["vertical_rise_s"]),
+        kick_end_s=float(guid_d["kick_end_s"]),
+        kick_bias_deg=float(guid_d["kick_bias_deg"]),
+        s1_hold_before_bo_s=float(guid_d["s1_hold_before_bo_s"]),
+        s1_apogee_trim_gain_deg_per_km=float(guid_d["s1_apogee_trim_gain_deg_per_km"]),
+        s1_apogee_trim_max_deg=float(guid_d["s1_apogee_trim_max_deg"]),
+        peg_freeze_tgo_s=float(guid_d["peg_freeze_tgo_s"]),
+        max_gems_yaw_deg=float(guid_d["max_gems_yaw_deg"]),
+    )
+    ctrl_gains = TVCControlGains(
+        kp_rad_s=float(ctrl_d["kp_rad_s"]),
+        kd_rad_s=float(ctrl_d["kd_rad_s"]),
+        max_slew_deg_s=float(ctrl_d["max_slew_deg_s"]),
+        max_gimbal_deg=float(ctrl_d["max_gimbal_deg"]),
+    )
+    notch_cfg = NotchConfig(
+        enabled=bool(ctrl_d.get("notch_enabled", False)),
+        f0_hz=float(ctrl_d.get("notch_f0_s1_hz", 0.0)),
+        bw_hz=float(ctrl_d.get("notch_bw_hz", 0.0)),
+        depth_db=float(ctrl_d.get("notch_depth_db", -30.0)),
+        lpf_cutoff_hz=float(ctrl_d.get("lpf_cutoff_hz", 0.0)),
+        sample_rate_hz=float(ctrl_rate_hz),
+    )
+    return veh_cfg, imu_spec, gps_spec, guid_cfg, ctrl_gains, notch_cfg
+
+
 def initial_imu_state_from_cm(
     r_cm0: np.ndarray,
     v_cm0: np.ndarray,
@@ -266,10 +425,16 @@ def initial_imu_state_from_cm(
     omega_b0: np.ndarray,
     mass_kg: float = S1_M_FULL,
     imu_pos_vrs_m: tuple[float, float, float] = DEFAULT_IMU_POS_VRS_M,
+    vehicle_cfg: VehicleConfig | None = None,
 ) -> np.ndarray:
     """Compute exact 16-state initial IMU-origin filter state from launch-pad CM state."""
     c_ib = quat_to_dcm(q_ib0)
-    r_imu_b = sensor_lever_arm_b(imu_pos_vrs_m, mass_kg, staged=False)
+    if vehicle_cfg is None:
+        r_imu_b = sensor_lever_arm_b(imu_pos_vrs_m, mass_kg, staged=False)
+    else:
+        frac = min(max((mass_kg - vehicle_cfg.s1_m_empty) / (vehicle_cfg.s1_m_full - vehicle_cfg.s1_m_empty), 0.0), 1.0)
+        x_cm = vehicle_cfg.s1_xcg_empty + (vehicle_cfg.s1_xcg_full - vehicle_cfg.s1_xcg_empty) * frac
+        r_imu_b = np.array([x_cm - float(imu_pos_vrs_m[0]), float(imu_pos_vrs_m[1]), float(imu_pos_vrs_m[2])], dtype=np.float64)
     r_imu0 = r_cm0 + c_ib @ r_imu_b
     v_imu0 = v_cm0 + c_ib @ np.cross(omega_b0, r_imu_b)
     return np.concatenate([r_imu0, v_imu0, quat_norm(q_ib0), np.zeros(6, dtype=np.float64)])

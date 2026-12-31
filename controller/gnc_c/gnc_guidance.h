@@ -9,6 +9,12 @@ extern "C" {
 
 void gnc_guidance_init(GNCGuidanceState *g, const GNCGuidanceConfig *cfg);
 
+void gnc_guidance_init_ex(
+    GNCGuidanceState *g,
+    const GNCGuidanceConfig *cfg,
+    const GNCVehicleConfig *vehicle
+);
+
 void gnc_predict_kepler_apogee(
     const double r_eci[3],
     const double v_eci[3],
@@ -22,6 +28,13 @@ int gnc_guidance_should_stage(
     double t_bo1,
     const double r_cm[3],
     const double v_cm[3]
+);
+
+double gnc_guidance_compute_throttle(
+    const GNCGuidanceState *g,
+    double t_s,
+    GNCPhase phase,
+    double mass_kg
 );
 
 void gnc_guidance_compute(

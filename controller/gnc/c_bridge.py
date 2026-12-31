@@ -16,7 +16,9 @@ from controller.gnc.specs import (
     GuidanceConfig,
     IMUReading,
     IMUSpec,
+    NotchConfig,
     TVCControlGains,
+    VehicleConfig,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -108,6 +110,65 @@ class _GNCControlGains(ctypes.Structure):
     ]
 
 
+class _GNCVehicleConfig(ctypes.Structure):
+    _fields_ = [
+        ("is_liquid", ctypes.c_int),
+        ("coast_s", ctypes.c_double),
+        ("min_throttle", ctypes.c_double),
+        ("max_axial_g", ctypes.c_double),
+        ("max_q_throttle", ctypes.c_double),
+        ("max_q_start_s", ctypes.c_double),
+        ("max_q_end_s", ctypes.c_double),
+        ("s1_m_full", ctypes.c_double),
+        ("s1_m_empty", ctypes.c_double),
+        ("s1_iyy_full", ctypes.c_double),
+        ("s1_iyy_empty", ctypes.c_double),
+        ("s1_xcg_full", ctypes.c_double),
+        ("s1_xcg_empty", ctypes.c_double),
+        ("s1_thrust_n", ctypes.c_double),
+        ("s1_isp_s", ctypes.c_double),
+        ("s1_mdot_kg_s", ctypes.c_double),
+        ("s1_burn_s", ctypes.c_double),
+        ("s1_x_noz_vrs_m", ctypes.c_double),
+        ("s1_nozzle_area_m2", ctypes.c_double),
+        ("s2_m_full", ctypes.c_double),
+        ("s2_m_empty", ctypes.c_double),
+        ("s2_iyy_full", ctypes.c_double),
+        ("s2_iyy_empty", ctypes.c_double),
+        ("s2_xcg_full", ctypes.c_double),
+        ("s2_xcg_empty", ctypes.c_double),
+        ("s2_thrust_n", ctypes.c_double),
+        ("s2_isp_s", ctypes.c_double),
+        ("s2_mdot_kg_s", ctypes.c_double),
+        ("s2_burn_s", ctypes.c_double),
+        ("s2_x_noz_vrs_m", ctypes.c_double),
+        ("s2_nozzle_area_m2", ctypes.c_double),
+    ]
+
+
+class _GNCBiquad(ctypes.Structure):
+    _fields_ = [
+        ("b0", ctypes.c_double),
+        ("b1", ctypes.c_double),
+        ("b2", ctypes.c_double),
+        ("a1", ctypes.c_double),
+        ("a2", ctypes.c_double),
+        ("z1", ctypes.c_double),
+        ("z2", ctypes.c_double),
+    ]
+
+
+class _GNCNotchConfig(ctypes.Structure):
+    _fields_ = [
+        ("enabled", ctypes.c_int),
+        ("f0_hz", ctypes.c_double),
+        ("bw_hz", ctypes.c_double),
+        ("depth_db", ctypes.c_double),
+        ("lpf_cutoff_hz", ctypes.c_double),
+        ("sample_rate_hz", ctypes.c_double),
+    ]
+
+
 class _GNCTVCCommand(ctypes.Structure):
     _fields_ = [
         ("stage1_cmd", ctypes.c_double),
@@ -117,6 +178,7 @@ class _GNCTVCCommand(ctypes.Structure):
         ("phase", ctypes.c_int),
         ("u_thrust_eci", ctypes.c_double * 3),
         ("psi_gems_rad", ctypes.c_double),
+        ("throttle_cmd", ctypes.c_double),
     ]
 
 
@@ -125,6 +187,7 @@ class _GNCNavState(ctypes.Structure):
         ("filter_kind", ctypes.c_int),
         ("imu_spec", _GNCIMUSpec),
         ("gps_spec", _GNCGPSSpec),
+        ("vehicle", _GNCVehicleConfig),
         ("x", ctypes.c_double * GNC_NX),
         ("P", ctypes.c_double * (GNC_NE * GNC_NE)),
         ("chol", ctypes.c_double * (GNC_NE * GNC_NE)),
@@ -152,6 +215,7 @@ class _GNCNavState(ctypes.Structure):
 class _GNCGuidanceState(ctypes.Structure):
     _fields_ = [
         ("cfg", _GNCGuidanceConfig),
+        ("vehicle", _GNCVehicleConfig),
         ("r_target", ctypes.c_double),
         ("v_circ_target", ctypes.c_double),
         ("nominal_dt_pre_s", ctypes.c_double),
@@ -162,12 +226,18 @@ class _GNCGuidanceState(ctypes.Structure):
         ("s2_hold_u_eci", ctypes.c_double * 3),
         ("rate_null_mode", ctypes.c_int),
         ("psi_gems_rad", ctypes.c_double),
+        ("t_go_est", ctypes.c_double),
+        ("seco_cmd", ctypes.c_int),
     ]
 
 
 class _GNCAttitudeState(ctypes.Structure):
     _fields_ = [
         ("gains", _GNCControlGains),
+        ("vehicle", _GNCVehicleConfig),
+        ("notch", _GNCNotchConfig),
+        ("notch_y", _GNCBiquad * 2),
+        ("notch_z", _GNCBiquad * 2),
         ("max_slew_rad_s", ctypes.c_double),
         ("max_gimbal_rad", ctypes.c_double),
     ]
@@ -178,6 +248,7 @@ class _GNCEngineState(ctypes.Structure):
         ("nav", _GNCNavState),
         ("guidance", _GNCGuidanceState),
         ("control", _GNCAttitudeState),
+        ("vehicle", _GNCVehicleConfig),
         ("phase", ctypes.c_int),
         ("has_t_bo1", ctypes.c_int),
         ("t_bo1", ctypes.c_double),
@@ -187,6 +258,7 @@ class _GNCEngineState(ctypes.Structure):
         ("t_bo2", ctypes.c_double),
         ("m_hat", ctypes.c_double),
         ("burnout_timer", ctypes.c_double),
+        ("throttle_cmd", ctypes.c_double),
         ("ctrl_period", ctypes.c_double),
         ("guid_period", ctypes.c_double),
         ("last_ctrl_t", ctypes.c_double),
@@ -226,6 +298,22 @@ def _load_gnc_lib(so_path: Path = DEFAULT_GNC_SO) -> ctypes.CDLL:
         dptr,
     ]
     lib.gnc_init.restype = ctypes.c_int
+    lib.gnc_init_ex.argtypes = [
+        ctypes.POINTER(_GNCEngineState),
+        dptr,
+        ctypes.c_int,
+        ctypes.POINTER(_GNCIMUSpec),
+        ctypes.POINTER(_GNCGPSSpec),
+        ctypes.POINTER(_GNCGuidanceConfig),
+        ctypes.POINTER(_GNCControlGains),
+        ctypes.POINTER(_GNCVehicleConfig),
+        ctypes.POINTER(_GNCNotchConfig),
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_double,
+        dptr,
+    ]
+    lib.gnc_init_ex.restype = ctypes.c_int
     lib.gnc_step.argtypes = [
         ctypes.POINTER(_GNCEngineState),
         ctypes.c_double,
@@ -298,6 +386,53 @@ def _pack_control_gains(gains: TVCControlGains) -> _GNCControlGains:
     return c
 
 
+def _pack_vehicle_cfg(v: VehicleConfig) -> _GNCVehicleConfig:
+    c = _GNCVehicleConfig()
+    c.is_liquid = 1 if v.is_liquid else 0
+    c.coast_s = v.coast_s
+    c.min_throttle = v.min_throttle
+    c.max_axial_g = v.max_axial_g
+    c.max_q_throttle = v.max_q_throttle
+    c.max_q_start_s = v.max_q_start_s
+    c.max_q_end_s = v.max_q_end_s
+    c.s1_m_full = v.s1_m_full
+    c.s1_m_empty = v.s1_m_empty
+    c.s1_iyy_full = v.s1_iyy_full
+    c.s1_iyy_empty = v.s1_iyy_empty
+    c.s1_xcg_full = v.s1_xcg_full
+    c.s1_xcg_empty = v.s1_xcg_empty
+    c.s1_thrust_n = v.s1_thrust_n
+    c.s1_isp_s = v.s1_isp_s
+    c.s1_mdot_kg_s = v.s1_mdot_kg_s
+    c.s1_burn_s = v.s1_burn_s
+    c.s1_x_noz_vrs_m = v.s1_x_noz_vrs_m
+    c.s1_nozzle_area_m2 = v.s1_nozzle_area_m2
+    c.s2_m_full = v.s2_m_full
+    c.s2_m_empty = v.s2_m_empty
+    c.s2_iyy_full = v.s2_iyy_full
+    c.s2_iyy_empty = v.s2_iyy_empty
+    c.s2_xcg_full = v.s2_xcg_full
+    c.s2_xcg_empty = v.s2_xcg_empty
+    c.s2_thrust_n = v.s2_thrust_n
+    c.s2_isp_s = v.s2_isp_s
+    c.s2_mdot_kg_s = v.s2_mdot_kg_s
+    c.s2_burn_s = v.s2_burn_s
+    c.s2_x_noz_vrs_m = v.s2_x_noz_vrs_m
+    c.s2_nozzle_area_m2 = v.s2_nozzle_area_m2
+    return c
+
+
+def _pack_notch_cfg(n: NotchConfig) -> _GNCNotchConfig:
+    c = _GNCNotchConfig()
+    c.enabled = 1 if n.enabled else 0
+    c.f0_hz = n.f0_hz
+    c.bw_hz = n.bw_hz
+    c.depth_db = n.depth_db
+    c.lpf_cutoff_hz = n.lpf_cutoff_hz
+    c.sample_rate_hz = n.sample_rate_hz
+    return c
+
+
 class _CNavView:
     """Zero-copy NumPy view over C99 ``GNCNavState`` estimate and covariance."""
 
@@ -318,6 +453,8 @@ class CAscentGNCController:
         gps_spec: GPSSpec = TR2S_LEO_LV_SPEC,
         guidance_cfg: GuidanceConfig | None = None,
         control_gains: TVCControlGains | None = None,
+        vehicle_cfg: VehicleConfig | None = None,
+        notch_cfg: NotchConfig | None = None,
         dt_imu_s: float = 0.005,
         ctrl_rate_hz: float = 100.0,
         guid_rate_hz: float = 10.0,
@@ -347,6 +484,16 @@ class CAscentGNCController:
         c_gps = _pack_gps_spec(gps_spec)
         c_guid = _pack_guidance_cfg(GuidanceConfig() if guidance_cfg is None else guidance_cfg)
         c_ctrl = _pack_control_gains(TVCControlGains() if control_gains is None else control_gains)
+        if vehicle_cfg is not None:
+            c_veh = _pack_vehicle_cfg(vehicle_cfg)
+            veh_ptr = ctypes.byref(c_veh)
+        else:
+            veh_ptr = ctypes.POINTER(_GNCVehicleConfig)()
+        if notch_cfg is not None:
+            c_notch = _pack_notch_cfg(notch_cfg)
+            notch_ptr = ctypes.byref(c_notch)
+        else:
+            notch_ptr = ctypes.POINTER(_GNCNotchConfig)()
         if p0_cov is not None:
             p0 = np.ascontiguousarray(p0_cov, dtype=np.float64)
             p0_ptr = p0.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
@@ -354,19 +501,36 @@ class CAscentGNCController:
             p0_ptr = ctypes.POINTER(ctypes.c_double)()
 
         kind = GNC_FILTER_MEKF if nav_filter == "mekf" else GNC_FILTER_UKF
-        rc = self._lib.gnc_init(
-            self._state_ptr,
-            x0.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
-            kind,
-            ctypes.byref(c_imu),
-            ctypes.byref(c_gps),
-            ctypes.byref(c_guid),
-            ctypes.byref(c_ctrl),
-            float(dt_imu_s),
-            float(ctrl_rate_hz),
-            float(guid_rate_hz),
-            p0_ptr,
-        )
+        if vehicle_cfg is None and notch_cfg is None:
+            rc = self._lib.gnc_init(
+                self._state_ptr,
+                x0.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                kind,
+                ctypes.byref(c_imu),
+                ctypes.byref(c_gps),
+                ctypes.byref(c_guid),
+                ctypes.byref(c_ctrl),
+                float(dt_imu_s),
+                float(ctrl_rate_hz),
+                float(guid_rate_hz),
+                p0_ptr,
+            )
+        else:
+            rc = self._lib.gnc_init_ex(
+                self._state_ptr,
+                x0.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                kind,
+                ctypes.byref(c_imu),
+                ctypes.byref(c_gps),
+                ctypes.byref(c_guid),
+                ctypes.byref(c_ctrl),
+                veh_ptr,
+                notch_ptr,
+                float(dt_imu_s),
+                float(ctrl_rate_hz),
+                float(guid_rate_hz),
+                p0_ptr,
+            )
         if rc != 0:
             raise RuntimeError(f"gnc_init failed with status {rc}")
 
@@ -443,4 +607,5 @@ class CAscentGNCController:
                 [cb.u_thrust_eci[0], cb.u_thrust_eci[1], cb.u_thrust_eci[2]], dtype=np.float64
             ),
             psi_gems_rad=cb.psi_gems_rad,
+            throttle_cmd=cb.throttle_cmd,
         )

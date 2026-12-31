@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "dsp/matrix_functions.h"
+#include "gnc_executive.h"
 #include "gnc_manifold.h"
 #include "ins_mekf_jac.h"
 #include "RocketModel_Navigation_StrapdownINS_ode.h"
@@ -472,6 +473,7 @@ int gnc_nav_init(
 )
 {
     memset(nav, 0, sizeof(*nav));
+    gnc_default_vehicle_nesc(&nav->vehicle);
     nav->filter_kind = kind;
     nav->imu_spec = *imu_spec;
     nav->gps_spec = *gps_spec;
@@ -858,7 +860,7 @@ void gnc_nav_cm_state(
     memcpy(q_hat, nav->x + 6, 4 * sizeof(double));
 
     double r_imu_b[3] = {
-        gnc_cm_x_vrs_m(mass_kg, staged) - nav->imu_spec.pos_vrs_m[0],
+        gnc_veh_cm_x_vrs_m(&nav->vehicle, mass_kg, staged) - nav->imu_spec.pos_vrs_m[0],
         nav->imu_spec.pos_vrs_m[1],
         nav->imu_spec.pos_vrs_m[2]
     };

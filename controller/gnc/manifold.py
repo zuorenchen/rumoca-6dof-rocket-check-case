@@ -52,6 +52,7 @@ class TVCCommand:
     phase: GNCPhase = GNCPhase.S1_BURN
     u_thrust_eci: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0], dtype=np.float64))
     psi_gems_rad: float = 0.0
+    throttle_cmd: float = 1.0
 
 
 def so3_exp(theta: np.ndarray) -> np.ndarray:

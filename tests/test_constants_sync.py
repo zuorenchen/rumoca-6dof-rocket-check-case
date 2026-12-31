@@ -171,10 +171,13 @@ def test_c_bridge_struct_layout_matches_gnc_types_h(tmp_path: Path) -> None:
     struct_pairs = [
         ("GNCIMUSpec", cb._GNCIMUSpec),
         ("GNCGPSSpec", cb._GNCGPSSpec),
-        ("GNCIMUReading", cb._GNCIMUReading),
-        ("GNCGPSReading", cb._GNCGPSReading),
         ("GNCGuidanceConfig", cb._GNCGuidanceConfig),
         ("GNCControlGains", cb._GNCControlGains),
+        ("GNCVehicleConfig", cb._GNCVehicleConfig),
+        ("GNCBiquad", cb._GNCBiquad),
+        ("GNCNotchConfig", cb._GNCNotchConfig),
+        ("GNCIMUReading", cb._GNCIMUReading),
+        ("GNCGPSReading", cb._GNCGPSReading),
         ("GNCTVCCommand", cb._GNCTVCCommand),
         ("GNCNavState", cb._GNCNavState),
         ("GNCGuidanceState", cb._GNCGuidanceState),
@@ -189,6 +192,7 @@ def test_c_bridge_struct_layout_matches_gnc_types_h(tmp_path: Path) -> None:
     lines.append('  printf("GNCEngineState.phase:%zu\\n", offsetof(GNCEngineState, phase));')
     lines.append('  printf("GNCEngineState.m_hat:%zu\\n", offsetof(GNCEngineState, m_hat));')
     lines.append('  printf("GNCEngineState.delta_cmd:%zu\\n", offsetof(GNCEngineState, delta_cmd));')
+    lines.append('  printf("GNCEngineState.throttle_cmd:%zu\\n", offsetof(GNCEngineState, throttle_cmd));')
     lines.append('  return 0;\n}')
 
     src = tmp_path / "layout.c"
@@ -209,3 +213,4 @@ def test_c_bridge_struct_layout_matches_gnc_types_h(tmp_path: Path) -> None:
     assert cb._GNCEngineState.phase.offset == reported["GNCEngineState.phase"]
     assert cb._GNCEngineState.m_hat.offset == reported["GNCEngineState.m_hat"]
     assert cb._GNCEngineState.delta_cmd.offset == reported["GNCEngineState.delta_cmd"]
+    assert cb._GNCEngineState.throttle_cmd.offset == reported["GNCEngineState.throttle_cmd"]
