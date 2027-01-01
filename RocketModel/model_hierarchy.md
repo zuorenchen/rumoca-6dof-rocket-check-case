@@ -143,3 +143,5 @@ flowchart TB
 Imported directly by: `Math.Quat`, `Environment.{EarthOrientation, Geodesy, GravityHarmonics, GravityJ2, ThermosphereMET, ThirdBodyEphemeris, USStandardAtmosphere1976}`, `Vehicle.{Aero, Propulsion}`, `Hardware.{IMUSensor, TVCActuator}`, `Dynamics.{PropellantSlosh, FlexBody}`, `Navigation.StrapdownINS`, and `Plant.{CoreRigidBody6DOF, EarthAtmosphereBase6DOF, OrbitalSpacecraft6DOF}`.
 
 *(Not importing `Constants`: `Vehicle.{MassProperties, Table1D, BarrowmanAero}`, `Hardware.{GPSSensor, ThrottleActuator}`, and plant subclasses that inherit `Constants` transitively.)*
+
+> **Electron tuning note:** `VehicleElectron` S1 vacuum thrust is 248 kN (raised from 224 kN); see `docs/flex_slosh_plan.md` §4 for measured ascent results. Slosh/flex/throttle are off in the NESC builds (14/25 states).
