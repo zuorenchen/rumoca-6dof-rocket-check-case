@@ -37,8 +37,8 @@ jobs:
           fi
           echo "Internal path hygiene check clean."
 
-  validate-and-benchmark:
-    name: Build, Validate & Benchmark
+  build:
+    name: Compile Plants & Runners
     runs-on: ubuntu-latest
     needs: hygiene
     steps:
@@ -69,8 +69,46 @@ jobs:
       - name: Verify generated parameter files are up to date
         run: make params-check
 
-      - name: Compile Modelica plants and C99 runner
+      - name: Compile Modelica plants and C99 runners (parallel)
         run: make all
+
+      - name: Upload compiled plants & runners artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: compiled-plants
+          retention-days: 1
+          path: build/
+
+  nesc-validation:
+    name: NESC 37-Case Validation & SimuPy Plots
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install core Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore NASA NESC 2015 & RocketPy reference cache
+        uses: actions/cache/restore@v4
+        with:
+          path: reference
+          key: nesc-ref-v4
+
+      - name: Download compiled plants artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: compiled-plants
+          path: build
+
+      - name: Restore executable permissions
+        run: chmod +x build/run_case17_c
 
       - name: Run C99 and Python 6-DoF check-cases
         run: make sim
@@ -81,7 +119,55 @@ jobs:
       - name: Generate SimuPy-Flight-style comparison plots
         run: python3 -m validation.simupy_plots
 
-      - name: Run two-stage rocket ascent-to-orbit simulation
+      - name: Run NESC & SimuPy pytest checks
+        run: pytest -n auto -v tests/test_nesc_validation.py tests/test_simupy_plots.py --junitxml=results/junit_nesc.xml
+
+      - name: Upload NESC results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nesc-results
+          retention-days: 1
+          path: |
+            results/plots/
+            results/nesc_metrics.json
+            results/sim_timings.json
+            results/junit_nesc.xml
+
+  examples-and-benchmarks:
+    name: Examples, RocketPy MC & Benchmarks
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-rocketpy.txt
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt -r requirements-rocketpy.txt
+
+      - name: Restore NASA NESC 2015 & RocketPy reference cache
+        uses: actions/cache/restore@v4
+        with:
+          path: reference
+          key: nesc-ref-v4
+
+      - name: Download compiled plants artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: compiled-plants
+          path: build
+
+      - name: Restore executable permissions
+        run: chmod +x build/run_case17_c
+
+      - name: Run two-stage rocket ascent-to-orbit simulations
         run: |
           python3 -m examples.ascent
           python3 -m examples.ascent --vehicle two_stage_lv --json-out results/two_stage_lv_ascent_metrics.json
@@ -92,14 +178,131 @@ jobs:
       - name: Benchmark RocketPy vs Rumoca Monte Carlo (CPU)
         run: make rocketpy-mc
 
-      - name: Run pytest suite
-        run: pytest -n auto -v --junitxml=results/junit.xml
-
       - name: Run HIL (C99) and ML (JAX) benchmarks
         run: python3 -m examples.benchmark --c-runs 50 --markdown-summary "$GITHUB_STEP_SUMMARY"
 
+      - name: Upload examples & benchmark results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: examples-results
+          retention-days: 1
+          path: |
+            results/plots/
+            results/*.json
+
+  pytest-core:
+    name: Core Pytest Suite
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-rocketpy.txt
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt -r requirements-rocketpy.txt
+
+      - name: Restore NASA NESC 2015 & RocketPy reference cache
+        uses: actions/cache/restore@v4
+        with:
+          path: reference
+          key: nesc-ref-v4
+
+      - name: Download compiled plants artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: compiled-plants
+          path: build
+
+      - name: Run core pytest suite in parallel
+        run: |
+          mkdir -p results
+          pytest -n auto -v \
+            --ignore=tests/test_nesc_validation.py \
+            --ignore=tests/test_simupy_plots.py \
+            --ignore=tests/test_build_pages.py \
+            --junitxml=results/junit_core.xml
+
+      - name: Upload core pytest JUnit XML
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-core-results
+          retention-days: 1
+          path: results/junit_core.xml
+
+  pages:
+    name: Build Pages & Publish Artifacts
+    runs-on: ubuntu-latest
+    needs: [nesc-validation, examples-and-benchmarks, pytest-core]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install core Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Download compiled plants artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: compiled-plants
+          path: build
+
+      - name: Download NESC validation results
+        uses: actions/download-artifact@v4
+        with:
+          name: nesc-results
+          path: results
+
+      - name: Download examples & benchmark results
+        uses: actions/download-artifact@v4
+        with:
+          name: examples-results
+          path: results
+
+      - name: Download core pytest JUnit XML
+        uses: actions/download-artifact@v4
+        with:
+          name: pytest-core-results
+          path: results
+
+      - name: Merge JUnit XML summaries
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          root = ET.Element("testsuites")
+          for fname in ("results/junit_core.xml", "results/junit_nesc.xml"):
+              p = Path(fname)
+              if not p.exists():
+                  continue
+              tree = ET.parse(p).getroot()
+              if tree.tag == "testsuites":
+                  for child in tree:
+                      root.append(child)
+              else:
+                  root.append(tree)
+          ET.ElementTree(root).write("results/junit.xml", encoding="utf-8", xml_declaration=True)
+          PY
+
       - name: Build static validation site for GitHub Pages
         run: python3 -m validation.pages --output-dir build/site
+
+      - name: Verify built Pages site
+        run: pytest -v tests/test_build_pages.py
 
       - name: Upload validation plots, test results, and generated code
         if: always()
@@ -111,6 +314,10 @@ jobs:
             results/plots/
             results/*.json
             results/junit.xml
+            build/c_unified/
+            build/c_unified_atmos/
+            build/c_unified_rocket/
+            build/c_unified_orbital/
             build/c_rocket/
             build/c_rocketpy/
             build/casadi/
