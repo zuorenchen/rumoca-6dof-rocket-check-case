@@ -153,7 +153,12 @@ void gnc_guidance_init_ex(
         gnc_default_vehicle_nesc(&g->vehicle);
     }
     g->r_target = GNC_RE_WGS84 + cfg->target_alt_m;
-    g->v_circ_target = sqrt(GNC_MU_WGS84 / g->r_target);
+    if (g->vehicle.is_liquid) {
+        double re_r = GNC_RE_WGS84 / g->r_target;
+        g->v_circ_target = sqrt((GNC_MU_WGS84 / g->r_target) * (1.0 + 1.5 * GNC_J2_WGS84 * re_r * re_r));
+    } else {
+        g->v_circ_target = sqrt(GNC_MU_WGS84 / g->r_target);
+    }
     double L0 = 0.0, J0 = 0.0, S0 = 0.0, Q0 = 0.0;
     s2_burn_integrals(&g->vehicle, g->vehicle.s2_m_full, g->vehicle.s2_burn_s, &L0, &J0, &S0, &Q0);
     g->nominal_dt_pre_s = J0 / L0;

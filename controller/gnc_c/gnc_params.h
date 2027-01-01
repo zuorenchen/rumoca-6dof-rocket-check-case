@@ -68,9 +68,9 @@
 #define GNC_EL_COAST_S         12.0
 #define GNC_EL_MIN_THROTTLE    0.4
 #define GNC_EL_MAX_AXIAL_G     4.5
-#define GNC_EL_MAX_Q_THROTTLE  0.65
-#define GNC_EL_MAX_Q_START_S   30.0
-#define GNC_EL_MAX_Q_END_S     60.0
+#define GNC_EL_MAX_Q_THROTTLE  0.75
+#define GNC_EL_MAX_Q_START_S   40.0
+#define GNC_EL_MAX_Q_END_S     65.0
 
 #define GNC_EL_S1_M_FULL       13160.0
 #define GNC_EL_S1_M_EMPTY      3710.0
@@ -78,7 +78,7 @@
 #define GNC_EL_S1_IYY_EMPTY    61035.2
 #define GNC_EL_S1_XCG_FULL     9.889
 #define GNC_EL_S1_XCG_EMPTY    5.919
-#define GNC_EL_S1_THRUST_N     224000.0
+#define GNC_EL_S1_THRUST_N     248000.0
 #define GNC_EL_S1_ISP_S        315.0
 #define GNC_EL_S1_NOZ_AREA_M2  0.25
 #define GNC_EL_S1_MDOT_KG_S    (GNC_EL_S1_THRUST_N / (GNC_EL_S1_ISP_S * GNC_G0_STD))

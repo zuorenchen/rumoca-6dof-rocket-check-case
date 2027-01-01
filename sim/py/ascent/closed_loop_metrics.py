@@ -9,7 +9,7 @@ import numpy as np
 
 from common.quat import cross3, quat_norm, quat_to_dcm
 from controller.gnc import GNCPhase, NavFilterKind, boxminus
-from controller.gnc.specs import GPSSpec, IMUSpec, sensor_lever_arm_b
+from controller.gnc.specs import G0_STD, GPSSpec, IMUSpec, VehicleConfig, sensor_lever_arm_b
 from sim.py.ascent.closed_loop_setup import PlantSlots
 from sim.py.ascent.open_loop import orbital_elements_j2
 from sim.py.ic_builder import J2_WGS84, MU_WGS84, RE_WGS84
@@ -18,9 +18,15 @@ from sim.py.ic_builder import J2_WGS84, MU_WGS84, RE_WGS84
 class AscentLog:
     """Buffers decimated ascent telemetry snapshots and navigation error vectors."""
 
-    def __init__(self, slots: PlantSlots, imu_pos_vrs_m: tuple[float, float, float]) -> None:
+    def __init__(
+        self,
+        slots: PlantSlots,
+        imu_pos_vrs_m: tuple[float, float, float],
+        vehicle_cfg: VehicleConfig | None = None,
+    ) -> None:
         self._slots = slots
         self._imu_pos_vrs_m = imu_pos_vrs_m
+        self._vehicle_cfg = vehicle_cfg
         self.t: list[float] = []
         self.x: list[np.ndarray] = []
         self.phase: list[int] = []
@@ -31,6 +37,29 @@ class AscentLog:
         self.gems: list[float] = []
         self.nav_err: list[np.ndarray] = []
         self.nav_sig: list[np.ndarray] = []
+        # Liquid / slosh / flex telemetry
+        self.throttle_cmd: list[float] = []
+        self.throttle_eff: list[float] = []
+        self.ax_g: list[float] = []
+        self.slosh_qy: list[tuple[float, float]] = []
+        self.slosh_qz: list[tuple[float, float]] = []
+        self.slosh_m: list[tuple[float, float]] = []
+        self.slosh_f_hz: list[tuple[float, float]] = []
+        self.flex_eta: list[np.ndarray] = []
+        self.flex_w_nose: list[np.ndarray] = []
+        self.flex_f_hz: list[tuple[float, float]] = []
+
+    def _r_imu_b(self, mass_kg: float, staged: bool) -> np.ndarray:
+        if self._vehicle_cfg is None:
+            return sensor_lever_arm_b(self._imu_pos_vrs_m, mass_kg, staged)
+        v = self._vehicle_cfg
+        if staged:
+            f = min(max((mass_kg - v.s2_m_empty) / (v.s2_m_full - v.s2_m_empty), 0.0), 1.0)
+            xcg = v.s2_xcg_empty + (v.s2_xcg_full - v.s2_xcg_empty) * f
+        else:
+            f = min(max((mass_kg - v.s1_m_empty) / (v.s1_m_full - v.s1_m_empty), 0.0), 1.0)
+            xcg = v.s1_xcg_empty + (v.s1_xcg_full - v.s1_xcg_empty) * f
+        return np.array([xcg - float(self._imu_pos_vrs_m[0]), float(self._imu_pos_vrs_m[1]), float(self._imu_pos_vrs_m[2])], dtype=np.float64)
 
     def pack_14_state(self, x_full: np.ndarray) -> np.ndarray:
         out = np.empty(14, dtype=np.float64)
@@ -54,7 +83,7 @@ class AscentLog:
     ) -> None:
         sl = self._slots
         c_ib = quat_to_dcm(x_snap[6:10])
-        r_imu_b = sensor_lever_arm_b(self._imu_pos_vrs_m, float(x_snap[sl.st_m]), staged_snap)
+        r_imu_b = self._r_imu_b(float(x_snap[sl.st_m]), staged_snap)
         x_true_imu = np.concatenate(
             [
                 x_snap[0:3] + c_ib @ r_imu_b,
@@ -74,6 +103,44 @@ class AscentLog:
         self.gems.append(math.degrees(cmd_snap.psi_gems_rad))
         self.nav_err.append(boxminus(nav_x, x_true_imu))
         self.nav_sig.append(np.sqrt(np.maximum(np.diag(nav_P), 0.0)))
+
+        self.throttle_cmd.append(float(getattr(cmd_snap, "throttle_cmd", 1.0)))
+        self.throttle_eff.append(float(y_snap[sl.y_thr_eff]) if sl.y_thr_eff >= 0 else 1.0)
+        if sl.y_imu_f_true >= 0:
+            self.ax_g.append(float(y_snap[sl.y_imu_f_true]) / G0_STD)
+        elif sl.y_f_thrust_x >= 0:
+            self.ax_g.append(float(y_snap[sl.y_f_thrust_x]) / (float(x_snap[sl.st_m]) * G0_STD))
+        else:
+            self.ax_g.append(0.0)
+        if len(sl.st_slosh) == 8:
+            self.slosh_qy.append((float(x_snap[sl.st_slosh[0]]), float(x_snap[sl.st_slosh[4]])))
+            self.slosh_qz.append((float(x_snap[sl.st_slosh[2]]), float(x_snap[sl.st_slosh[6]])))
+            self.slosh_m.append((float(y_snap[sl.y_slosh_m1]), float(y_snap[sl.y_slosh_m2])))
+            inv_2pi = 1.0 / (2.0 * math.pi)
+            self.slosh_f_hz.append((float(y_snap[sl.y_slosh_w1]) * inv_2pi, float(y_snap[sl.y_slosh_w2]) * inv_2pi))
+        else:
+            self.slosh_qy.append((0.0, 0.0))
+            self.slosh_qz.append((0.0, 0.0))
+            self.slosh_m.append((0.0, 0.0))
+            self.slosh_f_hz.append((0.0, 0.0))
+        if len(sl.st_flex) == 8:
+            self.flex_eta.append(
+                np.array(
+                    [
+                        x_snap[sl.st_flex[0]],
+                        x_snap[sl.st_flex[2]],
+                        x_snap[sl.st_flex[4]],
+                        x_snap[sl.st_flex[6]],
+                    ],
+                    dtype=np.float64,
+                )
+            )
+            self.flex_w_nose.append(y_snap[sl.y_flex_wnose : sl.y_flex_wnose + 2].copy())
+            self.flex_f_hz.append((float(y_snap[sl.y_flex_f1]), float(y_snap[sl.y_flex_f2])))
+        else:
+            self.flex_eta.append(np.zeros(4, dtype=np.float64))
+            self.flex_w_nose.append(np.zeros(2, dtype=np.float64))
+            self.flex_f_hz.append((0.0, 0.0))
 
 
 def assemble_closed_loop_result(
@@ -107,6 +174,13 @@ def assemble_closed_loop_result(
     gems_peak_deg: float,
     sat_accel_count: int,
     sat_gyro_count: int,
+    vehicle: str = "nesc",
+    enable_throttle: bool = False,
+    enable_slosh: bool = False,
+    enable_flex: bool = False,
+    notch_enabled: bool = False,
+    max_ax_g: float = 0.0,
+    prop_margin_kg: float = 0.0,
 ) -> dict[str, Any]:
     """Compute orbital conservation, navigation RMSE/3-sigma, and flat result payload."""
     nav_err = np.vstack(log.nav_err)
@@ -157,7 +231,18 @@ def assemble_closed_loop_result(
     vel_in_3sig = np.all(np.abs(nav_err[:, 3:6]) <= 3.0 * nav_sig[:, 3:6], axis=1)
     att_in_3sig = np.all(np.abs(nav_err[:, 6:9]) <= 3.0 * nav_sig[:, 6:9], axis=1)
 
+    slosh_qy_arr = np.asarray(log.slosh_qy, dtype=np.float64)
+    slosh_qz_arr = np.asarray(log.slosh_qz, dtype=np.float64)
+    slosh_disp = np.hypot(slosh_qy_arr, slosh_qz_arr)
+    flex_w_arr = np.vstack(log.flex_w_nose)
+    flex_tip_mag = np.hypot(flex_w_arr[:, 0], flex_w_arr[:, 1])
+
     return {
+        "vehicle": vehicle,
+        "enable_throttle": enable_throttle,
+        "enable_slosh": enable_slosh,
+        "enable_flex": enable_flex,
+        "notch_enabled": notch_enabled,
         "nav_filter": nav_filter,
         "imu_name": imu_spec.name,
         "gps_name": gps_spec.name,
@@ -188,6 +273,10 @@ def assemble_closed_loop_result(
         "max_tvc_deg": max_tvc_deg,
         "max_qbar_kpa": max_qbar_kpa,
         "max_aoa_deg": max_aoa_deg,
+        "max_ax_g": max_ax_g,
+        "prop_margin_kg": prop_margin_kg,
+        "max_slosh_disp_m": float(np.max(slosh_disp)) if slosh_disp.size else 0.0,
+        "max_flex_tip_m": float(np.max(flex_tip_mag)) if flex_tip_mag.size else 0.0,
         "gems_peak_deg": gems_peak_deg,
         "sat_accel_count": sat_accel_count,
         "sat_gyro_count": sat_gyro_count,
@@ -219,4 +308,14 @@ def assemble_closed_loop_result(
         "gems_deg": np.asarray(log.gems, dtype=np.float64),
         "nav_err": nav_err,
         "nav_sig": nav_sig,
+        "throttle_cmd": np.asarray(log.throttle_cmd, dtype=np.float64),
+        "throttle_eff": np.asarray(log.throttle_eff, dtype=np.float64),
+        "ax_g": np.asarray(log.ax_g, dtype=np.float64),
+        "slosh_qy": slosh_qy_arr,
+        "slosh_qz": slosh_qz_arr,
+        "slosh_m": np.asarray(log.slosh_m, dtype=np.float64),
+        "slosh_f_hz": np.asarray(log.slosh_f_hz, dtype=np.float64),
+        "flex_eta": np.vstack(log.flex_eta),
+        "flex_w_nose": flex_w_arr,
+        "flex_f_hz": np.asarray(log.flex_f_hz, dtype=np.float64),
     }

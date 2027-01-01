@@ -16,7 +16,7 @@ package VehicleElectron "Electron-class LOX/RP-1 two-stage launch vehicle (200 k
     s1_xcg_full = 9.889,
     s1_xcg_empty = 5.919,
     s1_xmrc = 9.889,
-    s1_thrust_n = 224000.0,
+    s1_thrust_n = 248000.0,
     s1_isp_s = 315.0,
     s1_nozzle_area_m2 = 0.25,
     s1_x_noz_vrs_m = 17.5,

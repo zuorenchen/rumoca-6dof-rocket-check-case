@@ -16,9 +16,18 @@ from controller.gnc.specs import (
     TR2S_LEO_LV_SPEC,
     GPSSpec,
     IMUSpec,
+    VehicleConfig,
+    get_vehicle_specs,
 )
 from sim.py.ic_builder import build_eci_ic
 from sim.py.plant_wrapper import CPlant
+
+
+def _opt_slot(lookup: Any, name: str) -> int:
+    try:
+        return int(lookup(name))
+    except KeyError:
+        return -1
 
 
 def build_calib_matrix(rng: np.random.Generator, sf_ppm: float, misalign_mrad: float) -> np.ndarray:
@@ -49,7 +58,7 @@ def set_vec3(p_work: np.ndarray, slots: tuple[int, int, int], val: np.ndarray) -
 
 @dataclass(frozen=True)
 class PlantSlots:
-    """Cached parameter, state, and output slots for 25-state RocketPlant6DOF."""
+    """Cached parameter, state, and output slots for 25-state or 42-state RocketPlant6DOF."""
 
     s_s1: int
     s_s2: int
@@ -79,11 +88,36 @@ class PlantSlots:
     y_ba_tot: int
     y_gps_r: int
     y_gps_v: int
+    # Optional liquid / slosh / flex slots (-1 when compiled out)
+    s_thr_cmd: int = -1
+    st_thr: int = -1
+    st_slosh: tuple[int, ...] = ()
+    st_flex: tuple[int, ...] = ()
+    y_thr_eff: int = -1
+    y_slosh_m1: int = -1
+    y_slosh_m2: int = -1
+    y_slosh_w1: int = -1
+    y_slosh_w2: int = -1
+    y_flex_f1: int = -1
+    y_flex_f2: int = -1
+    y_flex_wnose: int = -1
+    y_f_thrust_x: int = -1
+    y_imu_f_true: int = -1
 
 
 def resolve_plant_slots(ascent_plant: CPlant) -> PlantSlots:
     p_slot = ascent_plant.p_slot
     y_slot = ascent_plant.y_slot
+    slosh_names = (
+        "slosh.qy1", "slosh.qdy1", "slosh.qz1", "slosh.qdz1",
+        "slosh.qy2", "slosh.qdy2", "slosh.qz2", "slosh.qdz2",
+    )
+    flex_names = (
+        "flex.eta_y1", "flex.etad_y1", "flex.eta_z1", "flex.etad_z1",
+        "flex.eta_y2", "flex.etad_y2", "flex.eta_z2", "flex.etad_z2",
+    )
+    st_slosh = tuple(s for s in (_opt_slot(y_slot, n) for n in slosh_names) if s >= 0)
+    st_flex = tuple(s for s in (_opt_slot(y_slot, n) for n in flex_names) if s >= 0)
     return PlantSlots(
         s_s1=p_slot("stage1_cmd"),
         s_s2=p_slot("stage2_cmd"),
@@ -113,6 +147,20 @@ def resolve_plant_slots(ascent_plant: CPlant) -> PlantSlots:
         y_ba_tot=y_slot("imu_b_a_total"),
         y_gps_r=y_slot("gps_r_meas_eci"),
         y_gps_v=y_slot("gps_v_meas_eci"),
+        s_thr_cmd=_opt_slot(p_slot, "throttle_cmd"),
+        st_thr=_opt_slot(y_slot, "throttle.thr_state"),
+        st_slosh=st_slosh,
+        st_flex=st_flex,
+        y_thr_eff=_opt_slot(y_slot, "throttle_eff_out"),
+        y_slosh_m1=_opt_slot(y_slot, "slosh_m_lox"),
+        y_slosh_m2=_opt_slot(y_slot, "slosh_m_rp1"),
+        y_slosh_w1=_opt_slot(y_slot, "slosh_omega_lox"),
+        y_slosh_w2=_opt_slot(y_slot, "slosh_omega_rp1"),
+        y_flex_f1=_opt_slot(y_slot, "flex_f1_hz"),
+        y_flex_f2=_opt_slot(y_slot, "flex_f2_hz"),
+        y_flex_wnose=_opt_slot(y_slot, "flex_w_nose"),
+        y_f_thrust_x=_opt_slot(y_slot, "F_thrust_x"),
+        y_imu_f_true=_opt_slot(y_slot, "imu_f_true_b"),
     )
 
 
@@ -134,13 +182,23 @@ def build_ascent_setup(
     enable_gps: bool,
     gps_latency_s: float,
     gps_blackout_windows: tuple[tuple[float, float], ...],
+    vehicle: str = "nesc",
+    vehicle_cfg: VehicleConfig | None = None,
+    enable_throttle: bool = False,
+    enable_slosh: bool = False,
+    enable_flex: bool = False,
 ) -> dict[str, Any]:
     """Build sensor specs, RNG streams, initial states, parameter buffer, and noise scales."""
-    imu_spec = IMUSpec(name=LN200S_SPEC.name, pos_vrs_m=imu_pos_vrs_m, rate_hz=1.0 / dt_s)
+    if vehicle_cfg is None and vehicle != "nesc":
+        vehicle_cfg, imu_def, gps_def, _, _, _ = get_vehicle_specs(vehicle)
+    else:
+        imu_def, gps_def = LN200S_SPEC, TR2S_LEO_LV_SPEC
+
+    imu_spec = IMUSpec(name=imu_def.name, pos_vrs_m=imu_pos_vrs_m, rate_hz=1.0 / dt_s)
     gps_spec = GPSSpec(
-        name=TR2S_LEO_LV_SPEC.name,
+        name=gps_def.name,
         pos_vrs_m=gps_pos_vrs_m,
-        rate_hz=TR2S_LEO_LV_SPEC.rate_hz,
+        rate_hz=gps_def.rate_hz,
         latency_s=gps_latency_s,
         blackout_windows=gps_blackout_windows,
     )
@@ -168,46 +226,53 @@ def build_ascent_setup(
         (0.0, 90.0 + pad_tilt_deg, 90.0),
         (0.0, 0.0, 0.0),
     )
-    m0 = S1_M_FULL
-    p_base = ascent_plant.make_params(
-        {
-            "r_start": r0,
-            "v_start": v0,
-            "q_start": q0,
-            "omega_start": w0,
-            "m_start": m0,
-            "k_jet": 0.5,
-            "qnorm_gain": 0.0,
-            "use_smooth_aero": 0.0,
-            "wind_e0_mps": wind_e0_mps,
-            "wind_n0_mps": wind_n0_mps,
-            "stage1_cmd": 1.0,
-            "stage2_cmd": 0.0,
-            "staged_cmd": 0.0,
-            "delta_cmd_y": 0.0,
-            "delta_cmd_z": 0.0,
-            "tvc.enabled": 1.0 if enable_tvc else 0.0,
-            "tvc.cutoff_hz": tvc_cutoff_hz,
-            "tvc.max_gimbal_deg": tvc_max_gimbal_deg,
-            "tvc.cone_clamp": 1.0,
-            "imu.enabled": 1.0 if enable_imu else 0.0,
-            "imu.pos_vrs_m": imu_pos_vrs_m,
-            "imu.C_sb": imu_spec.C_sb,
-            "imu.M_a": m_a,
-            "imu.M_g": m_g,
-            "imu.b_a_turnon": b_a_turnon,
-            "imu.b_g_turnon": b_g_turnon,
-            "imu.accel_bias_tau_s": imu_spec.accel_bias_tau_s,
-            "imu.gyro_bias_tau_s": imu_spec.gyro_bias_tau_s,
-            "imu.accel_range_mps2": imu_spec.accel_range_mps2,
-            "imu.gyro_range_rad_s": imu_spec.gyro_range_rad_s,
-            "gps.enabled": 1.0 if enable_gps else 0.0,
-            "gps.pos_vrs_m": gps_pos_vrs_m,
-            "gps.pos_bias_tau_s": gps_spec.pos_bias_tau_s,
-            "gps.b_pos_start": b_pos_start,
-        }
-    )
+    m0 = vehicle_cfg.s1_m_full if vehicle_cfg is not None else S1_M_FULL
+    overrides: dict[str, Any] = {
+        "r_start": r0,
+        "v_start": v0,
+        "q_start": q0,
+        "omega_start": w0,
+        "m_start": m0,
+        "k_jet": 0.5,
+        "qnorm_gain": 0.0,
+        "use_smooth_aero": 0.0,
+        "wind_e0_mps": wind_e0_mps,
+        "wind_n0_mps": wind_n0_mps,
+        "stage1_cmd": 1.0,
+        "stage2_cmd": 0.0,
+        "staged_cmd": 0.0,
+        "delta_cmd_y": 0.0,
+        "delta_cmd_z": 0.0,
+        "tvc.enabled": 1.0 if enable_tvc else 0.0,
+        "tvc.cutoff_hz": tvc_cutoff_hz,
+        "tvc.max_gimbal_deg": tvc_max_gimbal_deg,
+        "tvc.cone_clamp": 1.0,
+        "imu.enabled": 1.0 if enable_imu else 0.0,
+        "imu.pos_vrs_m": imu_pos_vrs_m,
+        "imu.C_sb": imu_spec.C_sb,
+        "imu.M_a": m_a,
+        "imu.M_g": m_g,
+        "imu.b_a_turnon": b_a_turnon,
+        "imu.b_g_turnon": b_g_turnon,
+        "imu.accel_bias_tau_s": imu_spec.accel_bias_tau_s,
+        "imu.gyro_bias_tau_s": imu_spec.gyro_bias_tau_s,
+        "imu.accel_range_mps2": imu_spec.accel_range_mps2,
+        "imu.gyro_range_rad_s": imu_spec.gyro_range_rad_s,
+        "gps.enabled": 1.0 if enable_gps else 0.0,
+        "gps.pos_vrs_m": gps_pos_vrs_m,
+        "gps.pos_bias_tau_s": gps_spec.pos_bias_tau_s,
+        "gps.b_pos_start": b_pos_start,
+    }
     slots = resolve_plant_slots(ascent_plant)
+    if slots.s_thr_cmd >= 0:
+        overrides["throttle_cmd"] = 1.0
+        overrides["throttle.enabled"] = 1.0 if enable_throttle else 0.0
+    if slots.st_slosh:
+        overrides["slosh.enabled"] = 1.0 if enable_slosh else 0.0
+    if slots.st_flex:
+        overrides["flex.enabled"] = 1.0 if enable_flex else 0.0
+
+    p_base = ascent_plant.make_params(overrides)
     x = np.zeros(ascent_plant.n_state, dtype=np.float64)
     x[0:3] = r0
     x[3:6] = v0
@@ -215,8 +280,12 @@ def build_ascent_setup(
     x[10:13] = w0
     x[slots.st_m] = m0
     x[slots.st_bp : slots.st_bp + 3] = b_pos_start
+    if slots.st_thr >= 0:
+        x[slots.st_thr] = 1.0
 
-    x0_imu = initial_imu_state_from_cm(r0, v0, q0, w0, mass_kg=m0, imu_pos_vrs_m=imu_pos_vrs_m)
+    x0_imu = initial_imu_state_from_cm(
+        r0, v0, q0, w0, mass_kg=m0, imu_pos_vrs_m=imu_pos_vrs_m, vehicle_cfg=vehicle_cfg
+    )
     gps_div = max(1, round(imu_spec.rate_hz / gps_spec.rate_hz))
     gps_dt = gps_div * dt_s
     fs_imu = 1.0 / dt_s

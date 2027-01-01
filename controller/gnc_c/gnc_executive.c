@@ -279,7 +279,9 @@ static int update_phase_and_mass(
             ? (st->m_hat - st->throttle_cmd * v->s1_mdot_kg_s * dt_s)
             : (v->s1_m_full - v->s1_mdot_kg_s * t_s);
         st->m_hat = (m > v->s1_m_empty) ? m : v->s1_m_empty;
-        if (t_s > 5.0 && f_x_corr < GNC_G0_STD) {
+        double bo_thresh = v->is_liquid ? (0.3 * GNC_G0_STD) : GNC_G0_STD;
+        int bo_armed = v->is_liquid ? (t_s > 0.5 * v->s1_burn_s || st->m_hat <= v->s1_m_empty + 5.0) : (t_s > 5.0);
+        if (bo_armed && f_x_corr < bo_thresh) {
             st->burnout_timer += dt_s;
             if (st->burnout_timer >= 0.05) {
                 st->has_t_bo1 = 1;
