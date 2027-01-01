@@ -1,0 +1,82 @@
+# NASA HL-20 Lifting Body Vehicle Parameters
+# Primary source: E. B. Jackson, C. I. Cruz, W. A. Ragsdale,
+# "Real-Time Simulation Model of the HL-20 Lifting Body", NASA TM-107580, July 1992 (version 2.0).
+# Aerodynamic database: HL20_aero.dml (Mod K, 2010-12-01, DAVE-ML ANSI/AIAA S-119).
+
+[meta]
+name = "HL-20"
+version = "2.0"
+reference = "NASA-TM-107580 (July 1992) + HL20_aero.dml (Mod K)"
+notes = "X-Z plane symmetry assumed; flat non-rotating Earth used in TM-107580 dynamic checks."
+
+[geometry]
+# TM-107580 p. 6 & HL20_aero.dml checkOutputs
+c_bar_ft = 28.240        # Reference chord / body length [ft]
+b_span_ft = 13.890       # Reference span [ft]
+S_ref_ft2 = 286.45       # Reference area [ft^2]
+x_mrc_frac = 0.5400      # Moment reference center from nose [frac of c_bar]
+x_cg_frac = 0.5550       # Nominal landing CG from nose [frac of c_bar] (TM-107580 p. 7)
+pilot_eyepoint_cg_ft = [7.87, -1.35, -3.42]
+
+# SI equivalents (exact conversion factors: 1 ft = 0.3048 m, 1 lbf = 4.4482216152605 N, 1 slug = 14.593902937206364 kg)
+c_bar_m = 8.607552
+b_span_m = 4.233672
+S_ref_m2 = 26.612075808
+# dxcg_fwd = X_mrc - X_cg in body +X forward [m]; CG at 55.5% is 1.5% c_bar aft of MRC (54.0%)
+dxcg_fwd_m = -0.12911328
+
+[mass_properties]
+# TM-107580 p. 7 (nominal landing configuration)
+weight_lbf = 19100.0
+mass_slug = 593.6461538461538   # weight_lbf / 32.17404855643044
+mass_kg = 8663.61433598295
+Ixx_slug_ft2 = 7512.0
+Iyy_slug_ft2 = 33594.0
+Izz_slug_ft2 = 35644.0
+Ixy_slug_ft2 = 0.0
+Iyz_slug_ft2 = 0.0
+Izx_slug_ft2 = 0.0
+# SI equivalents (1 slug*ft^2 = 1.3558179483314004 kg*m^2)
+Ixx_kg_m2 = 10184.90442786548
+Iyy_kg_m2 = 45547.347156245066
+Izz_kg_m2 = 48326.77495028444
+Ixy_kg_m2 = 0.0
+Iyz_kg_m2 = 0.0
+Izx_kg_m2 = 0.0
+
+[envelope]
+mach_min = 0.3
+mach_max = 4.0
+max_altitude_ft = 105000.0
+alpha_min_deg = -2.0
+beta_lim_deg = 5.0
+
+[actuators]
+# TM-107580 p. 6 (position limits) & p. 16 (first-order lag + rate limit)
+# Sign conventions (TM-107580 Fig. 2, p. 5):
+#   Wing & body flaps: + = trailing edge down (TED)
+#   Rudder:            + = trailing edge left (TEL)
+bandwidth_rad_s = 20.0
+tau_s = 0.05
+rate_limit_deg_s = 20.0
+dbfu_lim_deg = [-60.0, 0.0]    # Upper body flaps (TEU only)
+dbfl_lim_deg = [0.0, 60.0]     # Lower body flaps (TED only)
+dwf_lim_deg = [-30.0, 30.0]    # Wing flaps (elevons)
+drud_lim_deg = [-30.0, 30.0]   # All-moving rudder
+dlg_lim_deg = [0.0, 90.0]      # Landing gear extension (0 = retracted, 90 = extended)
+
+[dynamic_checks]
+# TM-107580 p. 18 (pulses applied at t = 1.0 s from Appendix D trimmed ICs at M = 0.8, 2.0, 4.0)
+pulse_start_s = 1.0
+pitch_pulse_mag = 1.0          # AFT (+ for M=0.8, 4.0; FWD for M=2.0)
+pitch_pulse_dur_s = 1.0
+pitch_run_len_s = 10.0
+roll_pulse_mag = 20.0          # RIGHT
+roll_pulse_dur_s = 1.0
+roll_run_len_s = 10.0
+yaw_pulse_mag = 0.2            # RIGHT
+yaw_pulse_dur_s = 1.0
+yaw_run_len_s = 10.0
+speedbrake_pulse_mag = 100.0   # % EXTEND
+speedbrake_pulse_dur_s = 3.0
+speedbrake_run_len_s = 20.0

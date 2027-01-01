@@ -1,0 +1,9 @@
+[case]
+id = "HL20_Static_24"
+category = "reentry"
+plant = "unified_hl20"
+description = "All 24 NASA DAVE-ML HL20_aero.dml staticShot verification points (144 coefficient checks)"
+reference = "HL20_aero.dml (Mod K, 2010-12-01) / NASA TM-107580"
+vehicle_toml = "params/vehicle_hl20.toml"
+shots_json = "params/cases/reentry/hl20_static_shots.json"
+tol_override = 1e-6

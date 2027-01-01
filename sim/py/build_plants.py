@@ -42,6 +42,24 @@ model RigidBody6DOF_Orbital = RigidBody6DOF(
   enable_propulsion = false) "13-state lean hybrid RigidBody6DOF build for orbital check-cases";
 """
 
+UNIFIED_HL20_SRC = """
+within RocketModel.Plant;
+model RigidBody6DOF_HL20 = RigidBody6DOF(
+  enable_earth_atmos = true,
+  enable_earth_orbital = false,
+  enable_propulsion = false,
+  enable_hl20_aero = true) "13-state lean hybrid RigidBody6DOF build for NASA HL-20 reentry check-cases";
+"""
+
+UNIFIED_LUNAR_SRC = """
+within RocketModel.Plant;
+model RigidBody6DOF_Lunar = RigidBody6DOF(
+  enable_earth_atmos = false,
+  enable_earth_orbital = false,
+  enable_propulsion = false,
+  enable_lunar_env = true) "13-state lean hybrid RigidBody6DOF build for NASA NESC 2023 Lunar check-cases";
+"""
+
 AUTONOMOUS_ROCKET_SRC = """
 within RocketModel.Plant;
 model RocketPlant6DOF_Autonomous = RocketPlant6DOF(
@@ -67,6 +85,8 @@ PLANTS: list[tuple[str | None, str, str]] = [
     (None, "RocketModel.Plant.RigidBody6DOF_Atmos", "unified_atmos"),
     (None, "RocketModel.Plant.RigidBody6DOF_Rocket", "unified_rocket"),
     (None, "RocketModel.Plant.RigidBody6DOF_Orbital", "unified_orbital"),
+    (None, "RocketModel.Plant.RigidBody6DOF_HL20", "unified_hl20"),
+    (None, "RocketModel.Plant.RigidBody6DOF_Lunar", "unified_lunar"),
     ("RocketModel/Plant/RocketPlant6DOF.mo", "RocketModel.Plant.RocketPlant6DOF", "rocket"),
     ("RocketModel/Plant/PassiveSphere6DOF.mo", "RocketModel.Plant.PassiveSphere6DOF", "sphere"),
     ("RocketModel/Plant/PassiveBrick6DOF.mo", "RocketModel.Plant.PassiveBrick6DOF", "brick"),
@@ -81,6 +101,8 @@ INLINE_SOURCES: dict[str, str] = {
     "unified_atmos": UNIFIED_ATMOS_SRC,
     "unified_rocket": UNIFIED_ROCKET_SRC,
     "unified_orbital": UNIFIED_ORBITAL_SRC,
+    "unified_hl20": UNIFIED_HL20_SRC,
+    "unified_lunar": UNIFIED_LUNAR_SRC,
     "autonomous_rocket": AUTONOMOUS_ROCKET_SRC,
     "two_stage_lv_rocket": TWO_STAGE_LV_ROCKET_SRC,
 }
@@ -183,8 +205,29 @@ def _write_manifest(entries_by_short: dict[str, dict[str, object]]) -> None:
     print(f"         wrote {MANIFEST_PATH.relative_to(REPO_ROOT)}")
 
 
+def _build_aux_c_libs() -> None:
+    hl20_c = REPO_ROOT / "sim" / "c" / "hl20_aero.c"
+    if hl20_c.exists():
+        out_so = BUILD_DIR / "libhl20_aero.so"
+        subprocess.run(
+            ["gcc", "-O3", "-fPIC", "-shared", "-Wall", "-Wextra", str(hl20_c), "-lm", "-o", str(out_so)],
+            check=True,
+        )
+        print(f"         built {out_so.relative_to(REPO_ROOT)}")
+    grail_c = REPO_ROOT / "sim" / "c" / "grail_harmonics.c"
+    if grail_c.exists():
+        out_so = BUILD_DIR / "libgrail.so"
+        subprocess.run(
+            ["gcc", "-O3", "-fPIC", "-shared", "-Wall", "-Wextra", str(grail_c), "-lm", "-o", str(out_so)],
+            check=True,
+        )
+        print(f"         built {out_so.relative_to(REPO_ROOT)}")
+
+
 def build_all(only: set[str] | None = None, jobs: int | None = None) -> None:
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    if not only or "unified_hl20" in only or "hl20_aero" in only or "unified_lunar" in only or "grail" in only:
+        _build_aux_c_libs()
     entries = _load_manifest()
     selected = [spec for spec in PLANTS if not only or spec[2] in only]
     if not selected:

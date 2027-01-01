@@ -38,3 +38,10 @@ These are simulator-specific discrepancies observed inside NASA's archived CSVs 
 | `SIM 05` | `Atmos 17` | `21.80 ft` final position drift at `t = 200 s` | `1 kHz` fixed-step staging event detection lag. |
 | `SIM 06` | `Atmos 17` | `~61,000 ft` divergence | Nonlinear inertia approximation in `SIM 06`. |
 | `SIM C` | `Orbit 10A–D` | LVLH attitude mismatch | Documented LVLH Euler convention bug in Vol. II §D.2.22. |
+
+---
+
+## Related Errata Catalogs
+
+- **NASA NESC 2023 Lunar Check-Cases (`Lunar_01`–`Lunar_09b`):** [docs/lunar_errata.md](lunar_errata.md) (6 items + cross-simulator outliers)
+- **NASA HL-20 Reentry Check-Cases (`NASA-TM-107580` + `HL20_aero.dml`):** [docs/hl20_errata.md](hl20_errata.md) (7 items)

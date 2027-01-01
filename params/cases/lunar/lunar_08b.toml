@@ -1,0 +1,42 @@
+[case]
+id = "Lunar_08b"
+category = "lunar"
+scn_dir = "scn_8b"
+file_prefix = "Lunar_08b"
+plant = "unified_lunar"
+body = "apollo_lm"
+reference = "NESC-RP-23-01853 Vol. 1 (Lunar_08b)"
+
+[time]
+j2000_utc0_s = 823399323.51
+tai_minus_utc_s = 37.0
+dut1_s = 0.0
+duration_s = 604800.0
+dt_out_s = 60.0
+
+[environment]
+env_mode = 2
+aero_mode = 0
+prop_mode = 0
+grav_model = "grail_8"
+grav_order = 8
+mu_central = 4.9028001224452998e+12
+use_third_body = 1
+use_grav_gradient = 0
+
+[vehicle]
+mass_kg = 16642.0
+Ixx = 36502.7
+Iyy = 38372.4
+Izz = 36514.9
+Ixy = -27.1
+Iyz = 1152.4
+Izx = 233.2
+r_sensor_b = [0.0, 0.0, 0.0]
+has_moment_profile = false
+
+[initial_state]
+r_start = [64480.657366178399, -1568752.3555080299, 2887684.2030585501]
+v_start = [-675.90072089313401, -1376.0392235163399, -729.640352061474]
+q_start = [0.12713225279123008, -0.53364508005135236, 0.80900652717123356, 0.21111313988369515]
+omega_start = [1.7453292519943296e-05, 0, 0]

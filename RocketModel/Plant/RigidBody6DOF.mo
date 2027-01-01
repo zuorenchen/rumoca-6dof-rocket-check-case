@@ -11,6 +11,7 @@ model RigidBody6DOF "Hybrid 6-DoF rigid-body plant: compile-time heavy modules +
   import MET = RocketModel.Environment.ThermosphereMET;
   import US76 = RocketModel.Environment.USStandardAtmosphere1976;
   import Aero = RocketModel.Vehicle.Aero;
+  import LunarG = RocketModel.Environment.LunarGravity8x8;
 
   // Replaceable vehicle parameter package for staged variable-mass propulsion (enable_propulsion = true)
   replaceable package Vehicle = RocketModel.Generated.VehicleNESC
@@ -49,6 +50,13 @@ model RigidBody6DOF "Hybrid 6-DoF rigid-body plant: compile-time heavy modules +
   algorithm
     w := if (mode >= 1.5 and mode < 2.5) then 1.0 else 0.0;
   end indEq2;
+
+  function indEq3 "1.0 if 2.5 <= mode < 3.5 else 0.0"
+    input Real mode;
+    output Real w;
+  algorithm
+    w := if (mode >= 2.5 and mode < 3.5) then 1.0 else 0.0;
+  end indEq3;
 
   function indGe1 "1.0 if mode >= 0.5 else 0.0"
     input Real mode;
@@ -107,6 +115,28 @@ model RigidBody6DOF "Hybrid 6-DoF rigid-body plant: compile-time heavy modules +
     v_eff := if tas < vmin then vmin else tas;
   end brickVeff;
 
+  function lunarThirdBodyAccel "Exact point-mass third-body acceleration from Sun or Earth in MI [m/s^2]"
+    input Real r_mi[3];
+    input Real rb_mi[3];
+    input Real mu_b;
+    output Real a_mi[3];
+  protected
+    Real d[3];
+    Real d2; Real inv_d3;
+    Real rb2; Real inv_rb3;
+  algorithm
+    d := {rb_mi[1] - r_mi[1], rb_mi[2] - r_mi[2], rb_mi[3] - r_mi[3]};
+    d2 := d[1] * d[1] + d[2] * d[2] + d[3] * d[3];
+    rb2 := rb_mi[1] * rb_mi[1] + rb_mi[2] * rb_mi[2] + rb_mi[3] * rb_mi[3];
+    inv_d3 := if d2 > 1.0 then 1.0 / (d2 * sqrt(d2)) else 0.0;
+    inv_rb3 := if rb2 > 1.0 then 1.0 / (rb2 * sqrt(rb2)) else 0.0;
+    a_mi := {
+      mu_b * (d[1] * inv_d3 - rb_mi[1] * inv_rb3),
+      mu_b * (d[2] * inv_d3 - rb_mi[2] * inv_rb3),
+      mu_b * (d[3] * inv_d3 - rb_mi[3] * inv_rb3)
+    };
+  end lunarThirdBodyAccel;
+
   // ---------------------------------------------------------------------------
   // Scalarized control & staging inputs
   // ---------------------------------------------------------------------------
@@ -119,12 +149,31 @@ model RigidBody6DOF "Hybrid 6-DoF rigid-body plant: compile-time heavy modules +
   input Real M_ctrl_bx = 0.0 "External torque body X [N*m]";
   input Real M_ctrl_by = 0.0 "External torque body Y [N*m]";
   input Real M_ctrl_bz = 0.0 "External torque body Z [N*m]";
+  input Real CL_hl20_in = 0.0 if enable_hl20_aero "HL-20 stability-axis lift coefficient";
+  input Real CD_hl20_in = 0.0 if enable_hl20_aero "HL-20 stability-axis drag coefficient";
+  input Real CY_hl20_in = 0.0 if enable_hl20_aero "HL-20 body-axis side-force coefficient";
+  input Real CR_hl20_in = 0.0 if enable_hl20_aero "HL-20 body-axis roll moment coefficient about MRC";
+  input Real CM_hl20_in = 0.0 if enable_hl20_aero "HL-20 body-axis pitch moment coefficient about MRC";
+  input Real CN_hl20_in = 0.0 if enable_hl20_aero "HL-20 body-axis yaw moment coefficient about MRC";
+  input Real q_mp0 = 1.0 if enable_lunar_env "MI-to-PAM quaternion w";
+  input Real q_mp1 = 0.0 if enable_lunar_env "MI-to-PAM quaternion x";
+  input Real q_mp2 = 0.0 if enable_lunar_env "MI-to-PAM quaternion y";
+  input Real q_mp3 = 0.0 if enable_lunar_env "MI-to-PAM quaternion z";
+  input Real r_sun_mi_x = 0.0 if enable_lunar_env "Sun position wrt Moon in MI [m]";
+  input Real r_sun_mi_y = 0.0 if enable_lunar_env "Sun position wrt Moon in MI [m]";
+  input Real r_sun_mi_z = 0.0 if enable_lunar_env "Sun position wrt Moon in MI [m]";
+  input Real r_earth_mi_x = 0.0 if enable_lunar_env "Earth position wrt Moon in MI [m]";
+  input Real r_earth_mi_y = 0.0 if enable_lunar_env "Earth position wrt Moon in MI [m]";
+  input Real r_earth_mi_z = 0.0 if enable_lunar_env "Earth position wrt Moon in MI [m]";
+  input Real g_ext_mi_x = 0.0 if enable_lunar_env "External MI gravity delta (e.g., GRAIL 320x320 - PM) [m/s^2]";
+  input Real g_ext_mi_y = 0.0 if enable_lunar_env "External MI gravity delta [m/s^2]";
+  input Real g_ext_mi_z = 0.0 if enable_lunar_env "External MI gravity delta [m/s^2]";
 
   // ---------------------------------------------------------------------------
   // Runtime subsystem selectors (lightweight toggles within compiled modules)
   // ---------------------------------------------------------------------------
   parameter Real env_mode = 0.0 "0 = Earth atmos, 1 = Earth orbital, 2 = central-body space/Lunar";
-  parameter Real aero_mode = 0.0 "0 = off, 1 = isotropic drag + damping, 2 = NESC rocket aero, 3 = HL-20 hook";
+  parameter Real aero_mode = 0.0 "0 = off, 1 = isotropic drag + damping, 2 = NESC rocket aero, 3 = HL-20";
   parameter Real prop_mode = 0.0 "0 = constant mass + full 3x3 I, 1 = variable-mass staged rocket + jet damping";
 
   // ---------------------------------------------------------------------------
@@ -151,6 +200,12 @@ model RigidBody6DOF "Hybrid 6-DoF rigid-body plant: compile-time heavy modules +
   parameter Real leap_s = Constants.leap_s_nesc_orb if enable_earth_orbital "TAI - UTC leap seconds [s]";
   parameter Real dut1 = Constants.dut1_nesc_orb if enable_earth_orbital "UT1 - UTC [s]";
 
+  parameter Real lunar_grav_order = 0.0 if enable_lunar_env "Lunar gravity order: 0 = point mass, 8 = GRAIL 8x8";
+  parameter Real lunar_use_third_body = 0.0 if enable_lunar_env "0 = off, 1 = Sun + Earth DE440 third-body";
+  parameter Real mu_earth_de440 = 3.9860043550702266e14 if enable_lunar_env "DE440 Earth GM [m^3/s^2]";
+  parameter Real mu_sun_de440 = 1.3271244004127942e20 if enable_lunar_env "DE440 Sun GM [m^3/s^2]";
+  parameter Real r_moon_iau_m = 1737400.0 if enable_lunar_env "IAU 2015 lunar sphere radius [m]";
+
   // ---------------------------------------------------------------------------
   // Constant-mass body & full symmetric 3x3 inertia tensor (NASA Vol. II Eq. 3)
   // ---------------------------------------------------------------------------
@@ -173,6 +228,7 @@ model RigidBody6DOF "Hybrid 6-DoF rigid-body plant: compile-time heavy modules +
   parameter Real Cmq = 0.0 "Pitch damping derivative";
   parameter Real Cnr = 0.0 "Yaw damping derivative";
   parameter Real use_smooth_aero = 0.0 if enable_propulsion "0 = exact NESC tables, 1 = smooth C-inf surrogate";
+  parameter Real dxcg_fwd_m = 0.0 if enable_hl20_aero "CM offset forward of MRC (X_mrc - X_cg) [m]";
 
   // ---------------------------------------------------------------------------
   // Variable-mass staged rocket parameters (enable_propulsion = true)
@@ -229,7 +285,7 @@ model RigidBody6DOF "Hybrid 6-DoF rigid-body plant: compile-time heavy modules +
 protected
   // Runtime scalar weights (0.0 or 1.0)
   Real w_e0; Real w_e1; Real w_e2;
-  Real w_a1; Real w_a2;
+  Real w_a1; Real w_a2; Real w_a3;
   Real w_p0; Real w_p1;
   Real zero3[3];
 
@@ -314,6 +370,26 @@ protected
   Real M_rkt_b[3] if enable_propulsion;
   Real jet_term[3];
 
+  // Conditional HL-20 aero intermediates (enable_hl20_aero = true)
+  Real alpha_r_hl20 if enable_hl20_aero;
+  Real qS_hl20 if enable_hl20_aero;
+  Real F_hl20_b[3] if enable_hl20_aero;
+  Real M_hl20_b[3] if enable_hl20_aero;
+  Real F_hl20_sel[3];
+  Real M_hl20_sel[3];
+
+  // Conditional lunar intermediates (enable_lunar_env = true)
+  Real M_mi_to_pam[3, 3] if enable_lunar_env;
+  Real r_pam_l[3] if enable_lunar_env;
+  Real r_pam_mag_l if enable_lunar_env;
+  Real lla_l[3] if enable_lunar_env;
+  Real g_sun_l[3] if enable_lunar_env;
+  Real g_earth_l[3] if enable_lunar_env;
+  Real g_l_sel[3];
+  Real g3b_l_sel[3];
+  Real r_pam_sel[3];
+  Real lla_l_sel[3];
+
 equation
   zero3 = {0.0, 0.0, 0.0};
   w_e0 = indEq0(env_mode);
@@ -321,6 +397,7 @@ equation
   w_e2 = indEq2(env_mode);
   w_a1 = indEq1(aero_mode);
   w_a2 = indEq2(aero_mode);
+  w_a3 = indEq3(aero_mode);
   w_p1 = indGe1(prop_mode);
   w_p0 = 1.0 - w_p1;
 
@@ -408,12 +485,34 @@ equation
     rho_o_sel = 0.0;
   end if;
 
-  // Space / Lunar central-body inverse-square hook (env_mode = 2; extended in Phase 4)
+  // Space / Lunar central-body environment (env_mode = 2)
   g_s = GravityHarmonics.accelInverseSquare(r_eci, mu_central);
+  if enable_lunar_env then
+    M_mi_to_pam = Quat.toDCM({q_mp0, q_mp1, q_mp2, q_mp3});
+    r_pam_l = M_mi_to_pam * r_eci;
+    r_pam_mag_l = sqrt(r_pam_l[1] * r_pam_l[1] + r_pam_l[2] * r_pam_l[2] + r_pam_l[3] * r_pam_l[3]);
+    lla_l = {
+      asin(max(-1.0, min(1.0, r_pam_l[3] / max(r_pam_mag_l, 1.0)))),
+      atan2(r_pam_l[2], r_pam_l[1]),
+      r_pam_mag_l - r_moon_iau_m
+    };
+    g_sun_l = lunarThirdBodyAccel(r_eci, {r_sun_mi_x, r_sun_mi_y, r_sun_mi_z}, mu_sun_de440);
+    g_earth_l = lunarThirdBodyAccel(r_eci, {r_earth_mi_x, r_earth_mi_y, r_earth_mi_z}, mu_earth_de440);
+    g_l_sel = LunarG.accelMI(r_eci, M_mi_to_pam, mu_central, lunar_grav_order) + {g_ext_mi_x, g_ext_mi_y, g_ext_mi_z};
+    g3b_l_sel = lunar_use_third_body * (g_sun_l + g_earth_l);
+    r_pam_sel = r_pam_l;
+    lla_l_sel = lla_l;
+  end if;
+  if not enable_lunar_env then
+    g_l_sel = g_s;
+    g3b_l_sel = zero3;
+    r_pam_sel = r_eci;
+    lla_l_sel = zero3;
+  end if;
 
   // 3) Blend active environment (exact 0.0 / 1.0 weights)
-  r_ecef = w_e0 * r_ef_a_sel + w_e1 * r_ef_o_sel + w_e2 * r_eci;
-  lla = w_e0 * lla_a_sel + w_e1 * lla_o_sel;
+  r_ecef = w_e0 * r_ef_a_sel + w_e1 * r_ef_o_sel + w_e2 * r_pam_sel;
+  lla = w_e0 * lla_a_sel + w_e1 * lla_o_sel + w_e2 * lla_l_sel;
   lat_rad = lla[1];
   lon_rad = lla[2];
   lat_deg = lla[1] * Constants.rad2deg;
@@ -422,8 +521,8 @@ equation
   v_rel_eci = w_e0 * v_rel_a_sel + w_e1 * v_rel_o_sel;
   v_rel_b = transpose(C_ib) * v_rel_eci;
 
-  g_earth_eci = w_e0 * g_a_sel + w_e1 * g_o_sel + w_e2 * g_s;
-  g_3b_eci = w_e1 * g3b_o_sel;
+  g_earth_eci = w_e0 * g_a_sel + w_e1 * g_o_sel + w_e2 * g_l_sel;
+  g_3b_eci = w_e1 * g3b_o_sel + w_e2 * g3b_l_sel;
   g_eci = g_earth_eci + g_3b_eci;
   local_grav_m_s2 = sqrt(g_eci[1] * g_eci[1] + g_eci[2] * g_eci[2] + g_eci[3] * g_eci[3]);
 
@@ -489,7 +588,12 @@ equation
     F_thrust_x = 0.0;
     J_diag = {Ixx, Iyy, Izz};
     jet_term = zero3;
-    dxcg_fwd = 0.0;
+    if enable_hl20_aero then
+      dxcg_fwd = dxcg_fwd_m;
+    end if;
+    if not enable_hl20_aero then
+      dxcg_fwd = 0.0;
+    end if;
     mass_inst = mass_kg;
     F_rkt_b_sel = zero3;
     M_rkt_b_sel = zero3;
@@ -501,7 +605,7 @@ equation
     -w_p0 * Izx,  -w_p0 * Iyz,  J_diag[3]
   ];
 
-  // 5) Aerodynamics (0 = off, 1 = isotropic drag + damping, 2 = rocket aero, 3 = HL-20 hook)
+  // 5) Aerodynamics (0 = off, 1 = isotropic drag + damping, 2 = rocket aero, 3 = HL-20)
   ang = Aero.aeroAnglesDeg(v_rel_b);
   alpha_deg = ang[1];
   beta_deg = ang[2];
@@ -515,8 +619,30 @@ equation
     qbar_Pa * S_ref_m2 * b_span_m * (b_span_m / (2.0 * v_eff)) * Cnr * omega_b[3]
   };
 
-  F_aero_b = w_a1 * F_iso_b + w_a2 * F_rkt_b_sel;
-  M_aero_b = w_a1 * M_damp_b + w_a2 * M_rkt_b_sel;
+  if enable_hl20_aero then
+    alpha_r_hl20 = ang[1] * Constants.deg2rad;
+    qS_hl20 = qbar_Pa * S_ref_m2;
+    F_hl20_b = {
+      qS_hl20 * (CL_hl20_in * sin(alpha_r_hl20) - CD_hl20_in * cos(alpha_r_hl20)),
+      qS_hl20 * CY_hl20_in,
+      qS_hl20 * (-CL_hl20_in * cos(alpha_r_hl20) - CD_hl20_in * sin(alpha_r_hl20))
+    };
+    // r_mrc/cm = {-dxcg_fwd_m, 0, 0}; cross(r_mrc/cm, F) = {0, dxcg_fwd_m * Fz, -dxcg_fwd_m * Fy}
+    M_hl20_b = {
+      qS_hl20 * b_span_m * CR_hl20_in,
+      qS_hl20 * c_bar_m * CM_hl20_in + dxcg_fwd_m * F_hl20_b[3],
+      qS_hl20 * b_span_m * CN_hl20_in - dxcg_fwd_m * F_hl20_b[2]
+    };
+    F_hl20_sel = F_hl20_b;
+    M_hl20_sel = M_hl20_b;
+  end if;
+  if not enable_hl20_aero then
+    F_hl20_sel = zero3;
+    M_hl20_sel = zero3;
+  end if;
+
+  F_aero_b = w_a1 * F_iso_b + w_a2 * F_rkt_b_sel + w_a3 * F_hl20_sel;
+  M_aero_b = w_a1 * M_damp_b + w_a2 * M_rkt_b_sel + w_a3 * M_hl20_sel;
   M_aero_cm_b = M_aero_b;
   F_drag_eci = C_ib * F_aero_b;
   a_drag_eci = F_drag_eci / mass_inst;

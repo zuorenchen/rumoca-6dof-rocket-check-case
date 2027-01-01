@@ -1,0 +1,16 @@
+[case]
+id = "HL20_Entry_Glide"
+category = "reentry"
+plant = "unified_hl20"
+description = "Continuous supersonic-to-subsonic lifting-body reentry glide (M = 4.0 -> 0.55) on unified_hl20"
+reference = "NASA TM-107580 Fig. 12 (Mach 4 approach envelope)"
+vehicle_toml = "params/vehicle_hl20.toml"
+env_mode = 0
+aero_mode = 3
+prop_mode = 0
+earth_omega = 0.0
+mach_start = 4.0
+mach_stop = 0.55
+alpha_start_deg = 14.0
+t_end_s = 240.0
+dt_s = 0.02

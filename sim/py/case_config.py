@@ -110,10 +110,17 @@ def find_case_toml(case_id: str, cases_dir: Path = CASES_DIR) -> Path:
     return matches[0]
 
 
-def load_all_case_configs(cases_dir: Path = CASES_DIR) -> dict[str, CaseConfig]:
-    """Load every check-case TOML under `params/cases/` keyed by `case_id`."""
+def load_all_case_configs(
+    cases_dir: Path = CASES_DIR,
+    categories: tuple[str, ...] = ("atmosphere", "orbital"),
+) -> dict[str, CaseConfig]:
+    """Load NESC 2015 check-case TOMLs under `params/cases/<category>/` keyed by `case_id`."""
     configs: dict[str, CaseConfig] = {}
-    for p in sorted(cases_dir.rglob("*.toml")):
-        cfg = load_case_config(p)
-        configs[cfg.case_id] = cfg
+    for cat in categories:
+        cat_dir = cases_dir / cat
+        if not cat_dir.exists():
+            continue
+        for p in sorted(cat_dir.glob("*.toml")):
+            cfg = load_case_config(p)
+            configs[cfg.case_id] = cfg
     return configs
