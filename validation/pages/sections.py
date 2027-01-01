@@ -28,7 +28,10 @@ def render_nesc_passive_section(
     case_link: Callable[[str], str],
     has_plot: Callable[[str], bool],
 ) -> list[str]:
-    body = ['<h2 id="nesc-passive">1. NESC Passive Atmospheric (Atmos 01–10, t = 30 s)</h2>']
+    body = [
+        '<h2 id="val-atmosphere">1. Atmosphere Check-Cases (Atmos 01–10 &amp; Case 17; F-16 ignored)</h2>',
+        '<h3 id="nesc-passive">1.1 Passive Atmospheric (Atmos 01–10, t = 30 s)</h3>',
+    ]
     if isinstance(nesc, dict) and nesc.get("passive"):
         rows = []
         for r in nesc["passive"]:
@@ -76,7 +79,7 @@ def render_case17_section(
     simupy_set: set[str],
     has_plot: Callable[[str], bool],
 ) -> list[str]:
-    body = ['<h2 id="nesc-case17">2. NESC Atmospheric Case 17 (Two-Stage Rocket, t = 200 s)</h2>']
+    body = ['<h3 id="nesc-case17">1.2 Atmospheric Case 17 (Two-Stage Rocket, t = 200 s)</h3>']
     if isinstance(nesc, dict) and nesc.get("case17"):
         c17 = nesc["case17"]
         phases = c17.get("phases", {})
@@ -193,7 +196,7 @@ def render_nesc_orbital_section(
     case_link: Callable[[str], str],
     has_plot: Callable[[str], bool],
 ) -> list[str]:
-    body = ['<h2 id="nesc-orbital">3. NESC Orbital Check-Cases (All 26 Scenarios, 8 h vs SIM B)</h2>']
+    body = ['<h2 id="nesc-orbital">2. Orbital Check-Cases (All 26 Scenarios, 8 h vs SIM B)</h2>']
     if isinstance(nesc, dict) and nesc.get("orbital"):
         orb_rows = []
         omap: dict[str, dict[str, Any]] = {}
@@ -252,8 +255,32 @@ def render_nesc_orbital_section(
     return body
 
 
+def render_lunar_placeholder_section() -> list[str]:
+    return [
+        '<h2 id="val-lunar">3. Lunar Check-Cases <span class="badge">Placeholder — Phase 4</span></h2>',
+        '<div class="placeholder-card">'
+        'Planned validation against the <strong>NASA NESC 2023 Lunar Check-Cases</strong> '
+        '(<a href="https://nescacademy.nasa.gov/flightsim/2023">nescacademy.nasa.gov/flightsim/2023</a>, '
+        'Cases <code>1–9b</code>): Moon-centered inertial / Principal Axis frames, DE440 Sun/Earth ephemerides, '
+        'GRAIL 8×8 &amp; 320×320 spherical harmonics, NRHO &amp; polar orbits, offset-sensor kinematics, '
+        'and open-loop moment profile (Case <code>9b</code>).'
+        '</div>',
+    ]
+
+
+def render_reentry_placeholder_section() -> list[str]:
+    return [
+        '<h2 id="val-reentry">4. Reentry Check-Cases (HL-20) <span class="badge">Placeholder — Phase 4</span></h2>',
+        '<div class="placeholder-card">'
+        'Planned validation against the <strong>NASA HL-20 Lifting Body</strong> real-time simulation model '
+        '(<code>NASA-TM-107580</code>, Jackson, Cruz &amp; Ragsdale, July 1992): subsonic/supersonic '
+        'aerodynamic tables, control surface derivatives, trim, and atmospheric entry/glide check-cases.'
+        '</div>',
+    ]
+
+
 def render_simupy_section(case_ids: list[str], simupy_manifest: list[dict[str, Any]]) -> list[str]:
-    body = ['<h2 id="simupy-plots">4. SimuPy-Flight-Style Comparison Plots</h2>']
+    body = ['<h2 id="simupy-plots">5. SimuPy-Flight-Style Comparison Plots</h2>']
     if case_ids:
         atmos_ids = [c for c in case_ids if c.startswith("Atmos_")]
         orb_ids = [c for c in case_ids if c.startswith("Orbit_")]
@@ -278,7 +305,7 @@ def render_runtimes_section(
     bench: dict[str, Any] | None,
     rpy: dict[str, Any] | None,
 ) -> list[str]:
-    body = ['<h2 id="runtimes">5. NESC Run Times &amp; HIL / JAX Benchmarks</h2>']
+    body = ['<h2 id="runtimes">1. Run Times &amp; HIL / JAX Benchmarks</h2>']
     if isinstance(nesc, dict) and nesc.get("runtime_summary"):
         rs = nesc["runtime_summary"]
         o_min = _fmt_rtf(rs.get("orbital_min_rtf"))
@@ -320,7 +347,7 @@ def render_runtimes_section(
         body.append("<h3>HIL (C99) &amp; Batched ML/RL (JAX) Benchmarks</h3>")
         body.append(_render_table([("Workload", False), ("Latency / Runtime", True), ("Throughput / RTF", True)], bench_rows))
     if isinstance(rpy, dict) and any(f.get("rp_solve_time_ms") is not None for f in rpy.get("flights", [])):
-        body.append('<p class="note">See <a href="#rocketpy-runtime">Section 6</a> for RocketPy vs Rumoca ascent-only and Calisto Monte Carlo CPU runtime comparisons.</p>')
+        body.append('<p class="note">See <a href="#rocketpy-runtime">Example 2</a> for RocketPy vs Rumoca ascent-only and Calisto Monte Carlo CPU runtime comparisons.</p>')
     return body
 
 
@@ -329,7 +356,7 @@ def render_rocketpy_section(
     rpy_mc: dict[str, Any] | None,
     has_plot: Callable[[str], bool],
 ) -> list[str]:
-    body = ['<h2 id="rocketpy">6. RocketPy Real-Flight Ascent Validation</h2>']
+    body = ['<h2 id="rocketpy">2. RocketPy Real-Flight Examples, Benchmark &amp; Monte Carlo</h2>']
     if isinstance(rpy, dict) and rpy.get("flights"):
         t1_rows = []
         t2_rows = []
@@ -539,7 +566,7 @@ def render_ascent_to_orbit_section(
     ato: dict[str, Any] | None,
     has_plot: Callable[[str], bool],
 ) -> list[str]:
-    body = ['<h2 id="ascent-to-orbit">7. Two-Stage Rocket Ascent-to-Orbit Verification (RocketPlant6DOF)</h2>']
+    body = ['<h2 id="ascent-to-orbit">3. Ascent-to-Orbit Case (Two-Stage RocketPlant6DOF)</h2>']
     if isinstance(ato, dict) and ato.get("nominal") and ato.get("orbital"):
         ato_rows = []
         for label, key in [("Nominal Case 17 (re-entry)", "nominal"), ("Orbital Insertion (8 h)", "orbital")]:
@@ -688,7 +715,7 @@ def render_ascent_to_orbit_section(
 
 def render_two_stage_lv_section(el: dict[str, Any] | None, has_plot: Callable[[str], bool]) -> list[str]:
     """TwoStageLV-class LOX/RP-1 42-state closed-loop ascent (throttle + slosh + flex + notch)."""
-    body = ['<h2 id="two_stage_lv">8. TwoStageLV-Class LOX/RP-1 Two-Stage Ascent (42-State RocketPlant6DOF)</h2>']
+    body = ['<h2 id="two_stage_lv">4. Two-Stage LV (42-State TwoStageLV RocketPlant6DOF)</h2>']
     entries = [el[k] for k in ("two_stage_lv_mekf", "two_stage_lv_ukf") if isinstance(el, dict) and isinstance(el.get(k), dict)]
     body.append(
         '<p class="note">Synthetic TwoStageLV-class vehicle (no ground truth): single throttle+TVC engine per stage, '
@@ -740,7 +767,7 @@ def render_two_stage_lv_section(el: dict[str, Any] | None, has_plot: Callable[[s
 
 
 def render_models_section(plants: dict[str, Any] | None, junit: dict[str, int] | None) -> list[str]:
-    body = ['<h2 id="models">8. Modelica Plants &amp; Multi-Target Codegen</h2>']
+    body = ['<h2 id="models">5. Modelica Plants &amp; Multi-Target Codegen</h2>']
     if isinstance(plants, dict) and plants.get("plants"):
         prows = []
         for p in plants["plants"]:

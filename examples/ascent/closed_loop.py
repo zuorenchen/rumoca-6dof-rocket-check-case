@@ -31,8 +31,8 @@ from controller.gnc.specs import (
     VehicleConfig,
     get_vehicle_specs,
 )
-from sim.py.ascent.closed_loop_metrics import AscentLog, assemble_closed_loop_result
-from sim.py.ascent.closed_loop_setup import build_ascent_setup, in_blackout, set_vec3
+from examples.ascent.closed_loop_metrics import AscentLog, assemble_closed_loop_result
+from examples.ascent.closed_loop_setup import build_ascent_setup, in_blackout, set_vec3
 from sim.py.ic_builder import RE_WGS84
 from sim.py.plant_wrapper import CPlant
 

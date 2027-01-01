@@ -2,7 +2,7 @@
 
 [![6-DoF CI Pipeline](https://github.com/zuorenchen/rumoca-6dof-rocket-check-case/actions/workflows/ci.yml/badge.svg)](https://github.com/zuorenchen/rumoca-6dof-rocket-check-case/actions/workflows/ci.yml)
 [![Validation Report (GitHub Pages)](https://img.shields.io/badge/validation%20report-GitHub%20Pages-blue)](https://zuorenchen.github.io/rumoca-6dof-rocket-check-case/)
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/zuorenchen/rumoca-6dof-rocket-check-case/blob/main/notebooks/colab_gpu_benchmark.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/zuorenchen/rumoca-6dof-rocket-check-case/blob/main/examples/colab_gpu_benchmark.ipynb)
 
 Minimal-state 6-DoF rocket & spacecraft simulator written in Modelica for [Rumoca](https://rumoca.cognipilot.org/) (`0.11.1`), paired with external zero-delay staging control in C99 and Python, validated against **37 NASA NESC 2015 Six-Degree-of-Freedom Flight Simulation Check-cases** (`Atmos 01–10`, `Atmos 17`, and all **26 orbital scenarios `Orbit 02–11`**; F-16 cases excluded) plus **4 real-flight RocketPy ascents**.
 
@@ -81,27 +81,28 @@ sim/
     plant_wrapper.py              ctypes wrapper with dynamic y_slot/p_slot lookup
     ic_builder.py                 Converts geodetic/NED/LVLH ICs (incl. 2-3-1) to J2000 ECI SI state
     run_nesc.py                   Runs Atmos 01–10, 17, and Orbit 02–11 via DOP853 (exact pulse segments)
-    ascent/                       8 h ascent-to-orbit package (open_loop, closed_loop for `--vehicle nesc|two_stage_lv`, plots, cli)
 validation/
   fetch_reference.py              Downloads & extracts NESC models and all 37 check-case CSV archives
   simupy_plots.py                 Generates SimuPy-Flight-style plots + manifest.json (nesc_testcase_helper.py)
-  benchmark.py                    C99 HIL latency/RTF and JAX vmap+jit benchmarks + JSON metrics
   nesc/                           NESC residual comparison package (metrics, plots, report)
-  pages/                          Static GitHub Pages site builder (html_utils, simupy_gallery, sections, build_site)
-rocketpy_bridge/
-  _common.py                      Shared WGS-84 constants/projections, timing, CPU metadata, & JSON helpers
-  frames.py                       RocketPy 3-1-3/body-frame transforms & fast Bowring vertical velocity
-  airbrakes.py                    Pre-sampled 41×41 bilinear AirBrakes drag table
-  fetch_examples.py               SHA-256 pinned fetcher for RocketPy real-flight & Calisto MC datasets
-  extractor.py                    Extracts SI parameter arrays from rocketpy.Rocket & Environment
-  c_runner.py                     ctypes wrapper around build/librocketpy_runner.so (single & OpenMP MC)
-  rumoca_flight.py                6-DoF LSODA ascent runner (burnout knot, apogee root, AirBrakes)
-  examples.py                     Official RocketPy flights (Bella Lui, NDRT, Cavour, Camões) & Calisto MC
-  validate_examples.py            Real-flight telemetry validation, runtime comparison, JSON & plots
-  benchmark_monte_carlo.py        CPU-only Calisto Monte Carlo benchmark (RocketPy vs Rumoca C99/OpenMP)
+  pages/                          Static GitHub Pages site builder (Validation & Examples sections)
+examples/
+  benchmark.py                    C99 HIL latency/RTF and JAX vmap+jit benchmarks + JSON metrics
+  colab_gpu_benchmark.ipynb       Google Colab GPU benchmark (JAX vmap+jit RK4 rollouts & batched AD Jacobians)
+  ascent/                         8 h ascent-to-orbit package (open_loop, closed_loop for `--vehicle nesc|two_stage_lv`, plots, cli)
+  rocketpy_bridge/
+    _common.py                    Shared WGS-84 constants/projections, timing, CPU metadata, & JSON helpers
+    frames.py                     RocketPy 3-1-3/body-frame transforms & fast Bowring vertical velocity
+    airbrakes.py                  Pre-sampled 41×41 bilinear AirBrakes drag table
+    fetch_examples.py             SHA-256 pinned fetcher for RocketPy real-flight & Calisto MC datasets
+    extractor.py                  Extracts SI parameter arrays from rocketpy.Rocket & Environment
+    c_runner.py                   ctypes wrapper around build/librocketpy_runner.so (single & OpenMP MC)
+    rumoca_flight.py              6-DoF LSODA ascent runner (burnout knot, apogee root, AirBrakes)
+    examples.py                   Official RocketPy flights (Bella Lui, NDRT, Cavour, Camões) & Calisto MC
+    validate_examples.py          Real-flight telemetry validation, runtime comparison, JSON & plots
+    benchmark_monte_carlo.py      CPU-only Calisto Monte Carlo benchmark (RocketPy vs Rumoca C99/OpenMP)
 docs/nesc_formulation.md          NESC assumptions, jet-damping proof, discrepancy fixes, MultiBody trade-off
 docs/nesc_errata.md               Complete 16-item catalog of NESC doc mistakes, mismatches, and archive defects
-notebooks/colab_gpu_benchmark.ipynb  Google Colab GPU benchmark (JAX vmap+jit RK4 rollouts & batched AD Jacobians)
 third_party/
   cmsis_dsp/                      Unmodified ARM CMSIS-DSP f64 matrix subset (Apache-2.0)
   quaternion/                     Unmodified MartinWeigel/Quaternion (ISC)
@@ -111,7 +112,7 @@ pyproject.toml                    Pytest pythonpath and Ruff linter configuratio
 ```
 
 ### TwoStageLV: Synthetic Two-Stage LOX/RP-1 Launch Vehicle
-A Rocket Lab Electron-sized two-stage LOX/RP-1 vehicle (single throttle+TVC engine per stage, 200 kg payload → 400 km circular orbit) defined in [`params/vehicle_two_stage_lv.toml`](params/vehicle_two_stage_lv.toml). It adds toggleable propellant slosh, flexible bending modes, throttle, and a GNC bending notch / Max-Q throttle bucket / axial-g limiter; all are **off** in the NESC builds, so Case 17 stays bit-identical. There is no external ground truth; verification is closed-loop (MEKF/UKF): `python3 -m sim.py.ascent --vehicle two_stage_lv` (see [docs/flex_slosh_plan.md](docs/flex_slosh_plan.md) and the Pages "TwoStageLV Ascent" section). Known limitation: the ascent is not yet robust to ±15 m/s wind / ±1° pad tilt (tracked in `plan.md`).
+A Rocket Lab Electron-sized two-stage LOX/RP-1 vehicle (single throttle+TVC engine per stage, 200 kg payload → 400 km circular orbit) defined in [`params/vehicle_two_stage_lv.toml`](params/vehicle_two_stage_lv.toml). It adds toggleable propellant slosh, flexible bending modes, throttle, and a GNC bending notch / Max-Q throttle bucket / axial-g limiter; all are **off** in the NESC builds, so Case 17 stays bit-identical. There is no external ground truth; verification is closed-loop (MEKF/UKF): `python3 -m examples.ascent --vehicle two_stage_lv` (see [docs/flex_slosh_plan.md](docs/flex_slosh_plan.md) and the Pages "Two-Stage LV" section). Known limitation: the ascent is not yet robust to ±15 m/s wind / ±1° pad tilt (tracked in `plan.md`).
 
 ### Minimal States (No `Modelica.Mechanics.MultiBody` Overhead)
 | State | Dim | `RocketPlant6DOF` | Passive / Orbital / RocketPy Plants | Notes |

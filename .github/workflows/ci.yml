@@ -2,7 +2,7 @@ name: 6-DoF CI Pipeline
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -83,8 +83,8 @@ jobs:
 
       - name: Run two-stage rocket ascent-to-orbit simulation
         run: |
-          python3 -m sim.py.ascent
-          python3 -m sim.py.ascent --vehicle two_stage_lv --json-out results/two_stage_lv_ascent_metrics.json
+          python3 -m examples.ascent
+          python3 -m examples.ascent --vehicle two_stage_lv --json-out results/two_stage_lv_ascent_metrics.json
 
       - name: Validate RocketPy real-flight ascents
         run: make rocketpy-validate
@@ -96,7 +96,7 @@ jobs:
         run: pytest -v --junitxml=results/junit.xml
 
       - name: Run HIL (C99) and ML (JAX) benchmarks
-        run: python3 -m validation.benchmark --c-runs 50 --markdown-summary "$GITHUB_STEP_SUMMARY"
+        run: python3 -m examples.benchmark --c-runs 50 --markdown-summary "$GITHUB_STEP_SUMMARY"
 
       - name: Build static validation site for GitHub Pages
         run: python3 -m validation.pages --output-dir build/site

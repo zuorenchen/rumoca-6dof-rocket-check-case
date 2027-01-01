@@ -6,7 +6,7 @@ import dataclasses
 
 import pytest
 
-import sim.py.ascent as ato
+import examples.ascent as ato
 from controller.gnc.specs import get_vehicle_specs
 from sim.py.plant_wrapper import CPlant
 

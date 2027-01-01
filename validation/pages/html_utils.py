@@ -50,7 +50,37 @@ code {
 hr { border: 0; border-top: 1px solid #d0d7de; margin: 1.6em 0; }
 .meta { color: #656d76; font-size: 13px; margin: 0.3em 0 0.9em; }
 .note { color: #57606a; font-size: 12.5px; margin: 0.4em 0 0.8em; }
-.toc { font-size: 13px; margin: 0.6em 0 1.2em; }
+.toc { font-size: 13px; margin: 0.6em 0 1.2em; line-height: 1.8; }
+.toc-group { margin: 0.15em 0; }
+.section-banner {
+  font-size: 1.5em;
+  margin: 1.6em 0 0.5em;
+  padding: 0.3em 0.55em;
+  border-left: 4px solid #0969da;
+  border-bottom: 1px solid #d0d7de;
+  background: #f6f8fa;
+}
+.section-banner.examples { border-left-color: #8250df; }
+.placeholder-card {
+  border: 1px dashed #d0d7de;
+  border-radius: 6px;
+  padding: 10px 14px;
+  background: #f6f8fa;
+  color: #57606a;
+  font-size: 13px;
+  margin: 0.5em 0 1em;
+}
+.badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: #ddf4ff;
+  color: #0969da;
+  vertical-align: middle;
+  margin-left: 6px;
+}
 .table-wrap { overflow-x: auto; margin: 0.6em 0 1em; }
 table { border-collapse: collapse; width: max-content; min-width: 100%; font-size: 12.5px; }
 th, td {

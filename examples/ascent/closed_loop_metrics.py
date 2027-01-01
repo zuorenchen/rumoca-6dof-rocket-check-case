@@ -10,8 +10,8 @@ import numpy as np
 from common.quat import cross3, quat_norm, quat_to_dcm
 from controller.gnc import GNCPhase, NavFilterKind, boxminus
 from controller.gnc.specs import G0_STD, GPSSpec, IMUSpec, VehicleConfig, sensor_lever_arm_b
-from sim.py.ascent.closed_loop_setup import PlantSlots
-from sim.py.ascent.open_loop import orbital_elements_j2
+from examples.ascent.closed_loop_setup import PlantSlots
+from examples.ascent.open_loop import orbital_elements_j2
 from sim.py.ic_builder import J2_WGS84, MU_WGS84, RE_WGS84
 
 

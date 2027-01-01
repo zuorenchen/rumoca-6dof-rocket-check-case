@@ -7,7 +7,7 @@ import hashlib
 import urllib.request
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 ROCKETPY_REF_DIR = REPO_ROOT / "reference" / "rocketpy"
 
 # Pinned upstream RocketPy commit (MIT License) for deterministic reproducibility

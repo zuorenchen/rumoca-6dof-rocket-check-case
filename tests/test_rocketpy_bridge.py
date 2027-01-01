@@ -17,13 +17,13 @@ from sim.py.plant_wrapper import CPlant
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-from rocketpy_bridge.c_runner import (
+from examples.rocketpy_bridge.c_runner import (
     RocketPyCRunner,
     build_c99_config_from_extracted,
     run_ascent_c99,
     run_monte_carlo_c99,
 )
-from rocketpy_bridge.examples import (
+from examples.rocketpy_bridge.examples import (
     build_all_examples,
     build_bella_lui,
     build_calisto_monte_carlo,
@@ -31,15 +31,15 @@ from rocketpy_bridge.examples import (
     build_cavour,
     build_ndrt_2020,
 )
-from rocketpy_bridge.extractor import extract_rocketpy_params
-from rocketpy_bridge.rumoca_flight import (
+from examples.rocketpy_bridge.extractor import extract_rocketpy_params
+from examples.rocketpy_bridge.rumoca_flight import (
     P_RP_TO_AERO,
     T_NED_ENU,
     RumocaAscentFlight,
     launch_attitude_c_nb,
     quat_to_dcm,
 )
-from rocketpy_bridge.validate_examples import compare_with_telemetry
+from examples.rocketpy_bridge.validate_examples import compare_with_telemetry
 
 
 @pytest.mark.parametrize("inc,hdg,phi", [(90.0, 0.0, 0.0), (84.0, 133.0, 0.0), (89.0, 45.0, 0.35), (80.0, 270.0, -0.2)])
@@ -235,7 +235,7 @@ def test_rumoca_flight_explicit_dop853_override() -> None:
 
 
 def test_c99_monte_carlo_openmp_matches_serial() -> None:
-    from rocketpy_bridge.extractor import N_MOT_MASS
+    from examples.rocketpy_bridge.extractor import N_MOT_MASS
 
     plant = CPlant.from_build("rocketpy")
     runner = RocketPyCRunner()

@@ -20,7 +20,7 @@ import numpy as np
 from rocketpy import MonteCarlo
 from rocketpy.simulation.monte_carlo import _seed_sequence_to_int
 
-from rocketpy_bridge._common import (
+from examples.rocketpy_bridge._common import (
     PLOTS_DIR,
     REPO_ROOT,
     RESULTS_DIR,
@@ -28,13 +28,13 @@ from rocketpy_bridge._common import (
     runtime_env_metadata,
     write_json_report,
 )
-from rocketpy_bridge.c_runner import (
+from examples.rocketpy_bridge.c_runner import (
     RocketPyCRunner,
     build_c99_config_from_extracted,
     run_monte_carlo_c99,
 )
-from rocketpy_bridge.examples import build_calisto_monte_carlo
-from rocketpy_bridge.extractor import (
+from examples.rocketpy_bridge.examples import build_calisto_monte_carlo
+from examples.rocketpy_bridge.extractor import (
     N_ENV,
     N_MOT_MASS,
     N_MOT_THRUST,

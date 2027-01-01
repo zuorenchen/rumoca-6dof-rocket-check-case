@@ -9,9 +9,9 @@ from pathlib import Path
 from typing import Any
 
 from controller.gnc import NavFilterKind
-from sim.py.ascent.closed_loop import run_closed_loop_ascent_to_orbit
-from sim.py.ascent.open_loop import run_launch_continuation, write_trajectory_csv
-from sim.py.ascent.plots import (
+from examples.ascent.closed_loop import run_closed_loop_ascent_to_orbit
+from examples.ascent.open_loop import run_launch_continuation, write_trajectory_csv
+from examples.ascent.plots import (
     make_ascent_to_orbit_plot,
     make_flex_slosh_plot,
     make_gnc_diagnostics_plot,
@@ -19,7 +19,7 @@ from sim.py.ascent.plots import (
 )
 from sim.py.plant_wrapper import CPlant
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 RESULTS_DIR = REPO_ROOT / "results"
 PLOTS_DIR = RESULTS_DIR / "plots"
 
