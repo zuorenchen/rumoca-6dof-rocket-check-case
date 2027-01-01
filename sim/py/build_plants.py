@@ -37,6 +37,7 @@ model RocketPlant6DOF_TwoStageLV = RocketPlant6DOF(
 """
 
 PLANTS: list[tuple[str | None, str, str]] = [
+    ("RocketModel/Plant/RigidBody6DOF.mo", "RocketModel.Plant.RigidBody6DOF", "unified"),
     ("RocketModel/Plant/RocketPlant6DOF.mo", "RocketModel.Plant.RocketPlant6DOF", "rocket"),
     ("RocketModel/Plant/PassiveSphere6DOF.mo", "RocketModel.Plant.PassiveSphere6DOF", "sphere"),
     ("RocketModel/Plant/PassiveBrick6DOF.mo", "RocketModel.Plant.PassiveBrick6DOF", "brick"),

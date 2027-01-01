@@ -30,6 +30,7 @@ def _load_mod(path: Path, name: str):
 @pytest.mark.parametrize(
     "rel_mo,qname,expected_n_states",
     [
+        ("RocketModel/Plant/RigidBody6DOF.mo", "RocketModel.Plant.RigidBody6DOF", 14),
         ("RocketModel/Plant/RocketPlant6DOF.mo", "RocketModel.Plant.RocketPlant6DOF", 14),
         ("RocketModel/Plant/PassiveSphere6DOF.mo", "RocketModel.Plant.PassiveSphere6DOF", 13),
         ("RocketModel/Plant/PassiveBrick6DOF.mo", "RocketModel.Plant.PassiveBrick6DOF", 13),
@@ -47,6 +48,7 @@ def test_minimal_states_and_all_targets_compile(
 
     sess = rumoca.Session(roots=[str(MODELICA_ROOT)])
     short = {
+        "RigidBody6DOF": "unified",
         "RocketPlant6DOF": "rocket",
         "PassiveSphere6DOF": "sphere",
         "PassiveBrick6DOF": "brick",

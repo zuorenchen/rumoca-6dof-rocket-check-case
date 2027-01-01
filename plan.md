@@ -19,33 +19,24 @@
 
 ## Execution Phases
 
-### Phase 1: Validation vs. Examples Boundary & Webpage Refactor
-- **Repository boundary:** Rename `notebooks/` → `examples/` and move example scripts/assets into `examples/` so `validation/` is strictly for verification check-cases and `examples/` holds demos, benchmarks, and case studies.
-- **Webpage refactor (`validation/pages/`):** Reorganize the GitHub Pages dashboard into two top-level sections:
-  - **Validation**
-    1. Atmosphere cases (`Atmos 01–10` + `Case 17`; F-16 ignored)
-    2. Orbital cases (`Orbit 02–11`, 26 scenarios)
-    3. Lunar cases *(placeholder)*
-    4. Reentry cases — HL-20 *(placeholder)*
-    5. SimuPy-style comparison plots
-  - **Examples**
-    - Runtime benchmarks
-    - RocketPy real-flight validation, benchmark & Monte Carlo
-    - Ascent-to-orbit case
-    - Two-Stage LV (`TwoStageLV`)
-    - Models & Codegen
+### Phase 1: Validation vs. Examples Boundary & Webpage Refactor — ✅ Completed
+- Renamed `notebooks/` → `examples/` and moved `benchmark.py`, `ascent/`, and `rocketpy_bridge/` into `examples/` so `validation/` holds strictly verification check-cases.
+- Refactored `validation/pages/` into top-level **Validation** (1. Atmosphere incl. Case 17 excl. F-16, 2. Orbital, 3. Lunar placeholder, 4. Reentry HL-20 placeholder, 5. SimuPy) and **Examples** (1. Run Time Benchmarks, 2. RocketPy & Monte Carlo, 3. Ascent-to-Orbit, 4. Two-Stage LV, 5. Codegen) sections.
+- Enabled GitHub Actions CI on `feat/**` branches for continuous pipeline validation.
 
-### Phase 2: Unified General `RigidBody6DOF.mo` Model
-- Unify the check-case plant hierarchy (`CoreRigidBody6DOF` / `EarthAtmosphereBase6DOF` / `PassiveBodyBase6DOF` / `OrbitalSpacecraft6DOF` / `RocketPlant6DOF` check-case path) into a single general `RigidBody6DOF.mo` with parameter-enabled:
-  - **Environment:** Central body (Earth WGS-84 / Moon DE440), gravity model (inverse-square, J2, spherical harmonics), 3rd-body perturbations, gravity-gradient torque, and atmosphere/wind (off, US76 + wind shear, constant `rho`, MET thermosphere).
-  - **Aerodynamics:** Off, isotropic sphere/brick drag + rotational damping, axisymmetric rocket aero, and lifting-body aero hook (HL-20).
-  - **Propulsion / Mass:** Constant mass (propulsion off) vs. variable-mass staged rocket thrust + jet damping.
-  - **Outputs:** Standard inertial/body/geodetic/LVLH telemetry plus optional offset-sensor kinematics (`r_sensor_b`) for Lunar Cases `9–9b`.
-- Verify zero regression on all 37 existing Atmosphere + Orbital check-cases in CI.
+### Phase 2: Unified General `RigidBody6DOF.mo` Model — ✅ Completed
+- Added [`RocketModel/Plant/RigidBody6DOF.mo`](RocketModel/Plant/RigidBody6DOF.mo) (14 states, `N_U = 9`, `0` algebraic loops, balanced & matched across `c-ode`, `casadi-ode`, `jax-ode`, `rust-fixed-ode`) with runtime parameter selectors:
+  - `env_mode`: `0` Earth atmos (WGS-84/sphere, J2/1/r², US76 + wind), `1` Earth orbital (IAU-76/80/82, GEM-T1 `0/4/8`, Sun+Moon 3B, MET/const), `2` central-body space / Lunar hook.
+  - `aero_mode`: `0` off, `1` isotropic drag + damping, `2` NESC rocket aero, `3` lifting-body hook (HL-20).
+  - `prop_mode`: `0` constant mass + full symmetric 3×3 `I`, `1` variable-mass staged rocket + jet damping.
+  - Offset sensor outputs `r_sensor_eci`, `v_sensor_eci` (driven by `r_sensor_b`) ready for Lunar Cases `9–9b`.
+- Avoided Rumoca `0.11.1` constant-folding of top-level `if <parameter>` branches using scalar indicator functions (`indEq0/1/2`, `indGe1`) and linear blending weights.
+- Verified **exact `0.000e+00` RHS parity** across all 39 operating points covering all 37 existing check-cases (`tests/test_unified_model.py`).
 
-### Phase 3: Per-Case `parameter.toml` Configuration
-- Define a schema and create a `parameter.toml` file for each check-case (Atmosphere `01–10`, `17`; Orbital `02–11`; and template/configs for Lunar & Reentry) to parameterize the unified `RigidBody6DOF.mo` model declaratively.
-- Update the validation runner (`sim/py/run_nesc.py` / IC builder) to load check-case parameters directly from each case's `parameter.toml`.
+### Phase 3: Per-Case `parameter.toml` Configuration — ✅ Completed
+- Added declarative TOML loader [`sim/py/case_config.py`](sim/py/case_config.py).
+- Generated all 37 per-case configs under `params/cases/atmosphere/` (`atmos_01..10.toml`, `atmos_17.toml`) and `params/cases/orbital/` (`orbit_02..11.toml`), plus Phase 4 placeholders under `params/cases/{lunar,reentry}/README.md`.
+- Wired [`sim/py/run_nesc.py`](sim/py/run_nesc.py) to load every check-case from its `*.toml` and execute the single compiled `unified` (`RigidBody6DOF`) plant.
 
 ### Phase 4: Add Lunar and Reentry Check-Cases
 - **Lunar (NESC 2023):**
