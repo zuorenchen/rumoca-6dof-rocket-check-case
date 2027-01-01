@@ -91,7 +91,7 @@ pages:
 	python3 -m validation.pages --output-dir build/site
 
 test:
-	pytest -v
+	pytest -n auto -v
 
 benchmark:
 	python3 -m examples.benchmark

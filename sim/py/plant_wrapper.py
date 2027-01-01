@@ -14,6 +14,9 @@ DEFAULT_BUILD_DIR = Path(__file__).resolve().parent.parent.parent / "build"
 
 PLANT_PREFIXES: dict[str, str] = {
     "unified": "RocketModel_Plant_RigidBody6DOF",
+    "unified_atmos": "RocketModel_Plant_RigidBody6DOF_Atmos",
+    "unified_rocket": "RocketModel_Plant_RigidBody6DOF_Rocket",
+    "unified_orbital": "RocketModel_Plant_RigidBody6DOF_Orbital",
     "rocket": "RocketModel_Plant_RocketPlant6DOF",
     "sphere": "RocketModel_Plant_PassiveSphere6DOF",
     "brick": "RocketModel_Plant_PassiveBrick6DOF",

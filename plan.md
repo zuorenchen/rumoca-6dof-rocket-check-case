@@ -25,18 +25,16 @@
 - Enabled GitHub Actions CI on `feat/**` branches for continuous pipeline validation.
 
 ### Phase 2: Unified General `RigidBody6DOF.mo` Model — ✅ Completed
-- Added [`RocketModel/Plant/RigidBody6DOF.mo`](RocketModel/Plant/RigidBody6DOF.mo) (14 states, `N_U = 9`, `0` algebraic loops, balanced & matched across `c-ode`, `casadi-ode`, `jax-ode`, `rust-fixed-ode`) with runtime parameter selectors:
-  - `env_mode`: `0` Earth atmos (WGS-84/sphere, J2/1/r², US76 + wind), `1` Earth orbital (IAU-76/80/82, GEM-T1 `0/4/8`, Sun+Moon 3B, MET/const), `2` central-body space / Lunar hook.
-  - `aero_mode`: `0` off, `1` isotropic drag + damping, `2` NESC rocket aero, `3` lifting-body hook (HL-20).
-  - `prop_mode`: `0` constant mass + full symmetric 3×3 `I`, `1` variable-mass staged rocket + jet damping.
-  - Offset sensor outputs `r_sensor_eci`, `v_sensor_eci` (driven by `r_sensor_b`) ready for Lunar Cases `9–9b`.
+- Added hybrid [`RocketModel/Plant/RigidBody6DOF.mo`](RocketModel/Plant/RigidBody6DOF.mo) combining **compile-time `Boolean` switches** (`enable_earth_atmos`, `enable_earth_orbital`, `enable_propulsion`, plus Phase 4 hooks `enable_lunar_env`, `enable_hl20_aero`) with **runtime lightweight parameter toggles** (`env_mode`, `aero_mode`, `prop_mode`, `grav_order`, `use_third_body`, `use_grav_gradient`, `atmos_mode`, `CD`/damping, `use_spherical_earth`, wind, `r_sensor_b`, `k_jet`).
+- Produces both the all-in-one 14-state `unified` build (2.7 MB C99) and lean builds: `unified_atmos` (13 states, 273 KB C99), `unified_rocket` (14 states, 403 KB C99), and `unified_orbital` (13 states, 2.4 MB C99) — all balanced, matched, and `0` algebraic loops across `c-ode`, `casadi-ode`, `jax-ode`, and `rust-fixed-ode`.
 - Avoided Rumoca `0.11.1` constant-folding of top-level `if <parameter>` branches using scalar indicator functions (`indEq0/1/2`, `indGe1`) and linear blending weights.
-- Verified **exact `0.000e+00` RHS parity** across all 39 operating points covering all 37 existing check-cases (`tests/test_unified_model.py`).
+- Verified **exact `≤ 1e-12` RHS parity** for both `unified` and the lean hybrid builds across all 39 operating points covering all 37 existing check-cases (`tests/test_unified_model.py`).
+- Parallelized `sim/py/build_plants.py` (`ProcessPoolExecutor`, `--jobs`) and `pytest` (`pytest-xdist -n auto`) to speed up CI.
 
 ### Phase 3: Per-Case `parameter.toml` Configuration — ✅ Completed
 - Added declarative TOML loader [`sim/py/case_config.py`](sim/py/case_config.py).
 - Generated all 37 per-case configs under `params/cases/atmosphere/` (`atmos_01..10.toml`, `atmos_17.toml`) and `params/cases/orbital/` (`orbit_02..11.toml`), plus Phase 4 placeholders under `params/cases/{lunar,reentry}/README.md`.
-- Wired [`sim/py/run_nesc.py`](sim/py/run_nesc.py) to load every check-case from its `*.toml` and execute the single compiled `unified` (`RigidBody6DOF`) plant.
+- Wired [`sim/py/run_nesc.py`](sim/py/run_nesc.py) to load every check-case from its `*.toml` and execute on the lean hybrid builds (`unified_atmos`, `unified_rocket`, `unified_orbital`) while remaining compatible with the all-in-one `unified` binary.
 
 ### Phase 4: Add Lunar and Reentry Check-Cases
 - **Lunar (NESC 2023):**

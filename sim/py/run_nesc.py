@@ -229,19 +229,31 @@ def _write_orbital_csv(path: Path, t_arr: np.ndarray, x_arr: np.ndarray, p_list:
             ])
 
 
+def _filter_plant_params(plant: CPlant, params: dict[str, Any]) -> dict[str, Any]:
+    """Keep only parameter/input keys that exist in the compiled plant."""
+    out: dict[str, Any] = {}
+    for k, v in params.items():
+        try:
+            plant.p_slot(k)
+        except KeyError:
+            continue
+        out[k] = v
+    return out
+
+
 def run_passive_case(case_id: str, plant: CPlant | None = None) -> dict[str, Any]:
     cfg = load_case_config(find_case_toml(case_id))
     if plant is None:
-        plant = CPlant.from_build("unified")
+        plant = CPlant.from_build("unified_atmos")
     r0, v0, q0, w0 = cfg.build_initial_state()
-    params: dict[str, Any] = {
+    params = _filter_plant_params(plant, {
         **ZERO_UNIFIED_INPUTS,
         **cfg.model_params,
         "r_start": r0,
         "v_start": v0,
         "q_start": q0,
         "omega_start": w0,
-    }
+    })
 
     t_end, dt_out = cfg.t_end_s, cfg.dt_out_s
     p = plant.make_params(params)
@@ -284,16 +296,14 @@ def run_orbital_case(spec: OrbitalCaseSpec | str, plant: CPlant) -> dict[str, An
     case_id = spec if isinstance(spec, str) else spec.id
     cfg = load_case_config(find_case_toml(case_id))
     r0, v0, q0, w0 = cfg.build_initial_state()
-    base_params: dict[str, Any] = {
-        **{k: v for k, v in ZERO_UNIFIED_INPUTS.items() if plant.n_state == 14 or k.startswith(("F_", "M_"))},
-        **{k: v for k, v in cfg.model_params.items() if plant.n_state == 14 or k not in {
-            "env_mode", "aero_mode", "prop_mode", "mu_central", "m_start",
-        }},
+    base_params = _filter_plant_params(plant, {
+        **ZERO_UNIFIED_INPUTS,
+        **cfg.model_params,
         "r_start": r0,
         "v_start": v0,
         "q_start": q0,
         "omega_start": w0,
-    }
+    })
     p_base = plant.make_params(base_params)
     t_end, dt_out = cfg.t_end_s, cfg.dt_out_s
     t_grid = np.round(np.arange(0.0, t_end + 0.5 * dt_out, dt_out), 6)
@@ -384,12 +394,12 @@ def integrate_staged_rocket(
         (0.0, 0.0, 0.0),
     )
     m0 = 314000.0
-    p_base = plant.make_params({
+    p_base = plant.make_params(_filter_plant_params(plant, {
         **ZERO_UNIFIED_INPUTS,
         **(extra_params or {}),
         "r_start": r0, "v_start": v0, "q_start": q0, "omega_start": w0,
         "m_start": m0, "k_jet": k_jet, "qnorm_gain": qnorm_gain, "use_smooth_aero": use_smooth_aero,
-    })
+    }))
     cmd_slots = StagingController.cmd_slots(plant)
     ctrl = StagingController(coast_duration_s=coast_s)
 
@@ -476,7 +486,7 @@ def run_case17(
 ) -> dict[str, Any]:
     cfg = load_case_config(find_case_toml("Atmos_17"))
     if plant is None:
-        plant = CPlant.from_build("unified")
+        plant = CPlant.from_build("unified_rocket")
     t_end = cfg.t_end_s
     dt_step = cfg.dt_out_s if dt_out is None else dt_out
     t_grid = np.round(np.arange(0.0, t_end + 0.5 * dt_step, dt_step), 6)
@@ -548,11 +558,13 @@ def _timing_entry(res: dict[str, Any]) -> dict[str, float]:
 
 def main() -> None:
     timings: dict[str, Any] = {}
-    unified_plant = CPlant.from_build("unified")
+    atmos_plant = CPlant.from_build("unified_atmos")
+    rocket_plant = CPlant.from_build("unified_rocket")
+    orbital_plant = CPlant.from_build("unified_orbital")
     for cid in PASSIVE_CASE_IDS:
-        res = run_passive_case(cid, plant=unified_plant)
+        res = run_passive_case(cid, plant=atmos_plant)
         timings[cid] = _timing_entry(res)
-    c17 = run_case17(k_jet=0.5, out_name="case17_rumoca.csv", plant=unified_plant)
+    c17 = run_case17(k_jet=0.5, out_name="case17_rumoca.csv", plant=rocket_plant)
     timings["Atmos_17"] = {
         **_timing_entry(c17),
         "events": {
@@ -562,7 +574,7 @@ def main() -> None:
         },
     }
     for spec in ORBITAL_CASES:
-        ores = run_orbital_case(spec, unified_plant)
+        ores = run_orbital_case(spec, orbital_plant)
         timings[ores["case"]] = _timing_entry(ores)
     timings_path = RESULTS_DIR / "sim_timings.json"
     timings_path.parent.mkdir(parents=True, exist_ok=True)

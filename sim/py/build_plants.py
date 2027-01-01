@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Compile RocketModel Modelica plants via Rumoca into C, CasADi, JAX, and Rust targets."""
+"""Compile RocketModel Modelica plants via Rumoca into C, CasADi, JAX, and Rust targets (in parallel)."""
 
 from __future__ import annotations
 
 import importlib.metadata
 import json
+import os
 import re
 import subprocess
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import rumoca
@@ -15,6 +17,30 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 MODELICA_ROOT = REPO_ROOT
 BUILD_DIR = REPO_ROOT / "build"
 MANIFEST_PATH = BUILD_DIR / "plants_manifest.json"
+
+UNIFIED_ATMOS_SRC = """
+within RocketModel.Plant;
+model RigidBody6DOF_Atmos = RigidBody6DOF(
+  enable_earth_atmos = true,
+  enable_earth_orbital = false,
+  enable_propulsion = false) "13-state lean hybrid RigidBody6DOF build for passive atmospheric cases";
+"""
+
+UNIFIED_ROCKET_SRC = """
+within RocketModel.Plant;
+model RigidBody6DOF_Rocket = RigidBody6DOF(
+  enable_earth_atmos = true,
+  enable_earth_orbital = false,
+  enable_propulsion = true) "14-state lean hybrid RigidBody6DOF build for staged rocket Case 17";
+"""
+
+UNIFIED_ORBITAL_SRC = """
+within RocketModel.Plant;
+model RigidBody6DOF_Orbital = RigidBody6DOF(
+  enable_earth_atmos = false,
+  enable_earth_orbital = true,
+  enable_propulsion = false) "13-state lean hybrid RigidBody6DOF build for orbital check-cases";
+"""
 
 AUTONOMOUS_ROCKET_SRC = """
 within RocketModel.Plant;
@@ -38,6 +64,9 @@ model RocketPlant6DOF_TwoStageLV = RocketPlant6DOF(
 
 PLANTS: list[tuple[str | None, str, str]] = [
     ("RocketModel/Plant/RigidBody6DOF.mo", "RocketModel.Plant.RigidBody6DOF", "unified"),
+    (None, "RocketModel.Plant.RigidBody6DOF_Atmos", "unified_atmos"),
+    (None, "RocketModel.Plant.RigidBody6DOF_Rocket", "unified_rocket"),
+    (None, "RocketModel.Plant.RigidBody6DOF_Orbital", "unified_orbital"),
     ("RocketModel/Plant/RocketPlant6DOF.mo", "RocketModel.Plant.RocketPlant6DOF", "rocket"),
     ("RocketModel/Plant/PassiveSphere6DOF.mo", "RocketModel.Plant.PassiveSphere6DOF", "sphere"),
     ("RocketModel/Plant/PassiveBrick6DOF.mo", "RocketModel.Plant.PassiveBrick6DOF", "brick"),
@@ -49,6 +78,9 @@ PLANTS: list[tuple[str | None, str, str]] = [
 ]
 
 INLINE_SOURCES: dict[str, str] = {
+    "unified_atmos": UNIFIED_ATMOS_SRC,
+    "unified_rocket": UNIFIED_ROCKET_SRC,
+    "unified_orbital": UNIFIED_ORBITAL_SRC,
     "autonomous_rocket": AUTONOMOUS_ROCKET_SRC,
     "two_stage_lv_rocket": TWO_STAGE_LV_ROCKET_SRC,
 }
@@ -73,6 +105,67 @@ def _parse_plant_dims(c_hdr: Path, jax_path: Path) -> dict[str, int]:
     }
 
 
+def _compile_one_plant(spec: tuple[str | None, str, str]) -> tuple[str, dict[str, object], list[str]]:
+    rel_mo, qname, short = spec
+    short_name = qname.split(".")[-1]
+    logs = [f"[rumoca] Compiling {qname}"]
+    # Fresh Session per model avoids duplicate top-level Constants.mo caching in Rumoca 0.11.1.
+    sess = rumoca.Session(roots=[str(MODELICA_ROOT)])
+    if rel_mo is not None:
+        model = sess.load(str(MODELICA_ROOT / rel_mo), model=qname)
+    else:
+        model = sess.loads(INLINE_SOURCES[short], model=qname)
+    st = model.structure()
+    logs.append(f"         structure: {st}")
+    assert st.is_balanced and st.is_matched and st.n_algebraic_loops == 0
+
+    c_dir = BUILD_DIR / f"c_{short}"
+    c_dir.mkdir(parents=True, exist_ok=True)
+    c_res = model.codegen("c-ode")
+    c_files = []
+    c_hdr: Path | None = None
+    for f in c_res.files:
+        out_path = c_dir / Path(f.path).name
+        out_path.write_text(f.content)
+        if out_path.suffix == ".c":
+            c_files.append(out_path)
+        elif out_path.suffix == ".h":
+            c_hdr = out_path
+        logs.append(f"         wrote {out_path.relative_to(REPO_ROOT)}")
+
+    jax_path: Path | None = None
+    for tgt, subdir, suffix in [
+        ("casadi-ode", "casadi", "_casadi.py"),
+        ("jax-ode", "jax", "_jax.py"),
+    ]:
+        tdir = BUILD_DIR / subdir
+        tdir.mkdir(parents=True, exist_ok=True)
+        content = model.render(tgt)
+        out_path = tdir / f"{short_name}{suffix}"
+        out_path.write_text(content)
+        if tgt == "jax-ode":
+            jax_path = out_path
+        logs.append(f"         wrote {out_path.relative_to(REPO_ROOT)}")
+
+    so_path = BUILD_DIR / f"lib{short}_plant.so"
+    cmd = ["gcc", "-O3", "-fPIC", "-shared", "-I", str(c_dir), *[str(p) for p in c_files], "-lm", "-o", str(so_path)]
+    subprocess.run(cmd, check=True)
+    logs.append(f"         built {so_path.relative_to(REPO_ROOT)}")
+
+    assert c_hdr is not None and jax_path is not None
+    dims = _parse_plant_dims(c_hdr, jax_path)
+    entry: dict[str, object] = {
+        "qname": qname,
+        "short": short,
+        **dims,
+        "balanced": bool(st.is_balanced),
+        "matched": bool(st.is_matched),
+        "n_algebraic_loops": int(st.n_algebraic_loops),
+        "targets": ["c-ode", "casadi-ode", "jax-ode", "rust-fixed-ode"],
+    }
+    return short, entry, logs
+
+
 def _load_manifest() -> dict[str, dict[str, object]]:
     if not MANIFEST_PATH.exists():
         return {}
@@ -90,70 +183,28 @@ def _write_manifest(entries_by_short: dict[str, dict[str, object]]) -> None:
     print(f"         wrote {MANIFEST_PATH.relative_to(REPO_ROOT)}")
 
 
-def build_all(only: set[str] | None = None) -> None:
+def build_all(only: set[str] | None = None, jobs: int | None = None) -> None:
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     entries = _load_manifest()
-    for rel_mo, qname, short in PLANTS:
-        if only and short not in only:
-            continue
-        short_name = qname.split(".")[-1]
-        print(f"[rumoca] Compiling {qname}")
-        # Fresh Session per model avoids duplicate top-level Constants.mo caching in Rumoca 0.11.1.
-        sess = rumoca.Session(roots=[str(MODELICA_ROOT)])
-        if rel_mo is not None:
-            model = sess.load(str(MODELICA_ROOT / rel_mo), model=qname)
-        else:
-            model = sess.loads(INLINE_SOURCES[short], model=qname)
-        st = model.structure()
-        print(f"         structure: {st}")
-        assert st.is_balanced and st.is_matched and st.n_algebraic_loops == 0
-
-        # Emit C, CasADi, and JAX targets
-        c_dir = BUILD_DIR / f"c_{short}"
-        c_dir.mkdir(parents=True, exist_ok=True)
-        c_res = model.codegen("c-ode")
-        c_files = []
-        c_hdr: Path | None = None
-        for f in c_res.files:
-            out_path = c_dir / Path(f.path).name
-            out_path.write_text(f.content)
-            if out_path.suffix == ".c":
-                c_files.append(out_path)
-            elif out_path.suffix == ".h":
-                c_hdr = out_path
-            print(f"         wrote {out_path.relative_to(REPO_ROOT)}")
-
-        jax_path: Path | None = None
-        for tgt, subdir, suffix in [
-            ("casadi-ode", "casadi", "_casadi.py"),
-            ("jax-ode", "jax", "_jax.py"),
-        ]:
-            tdir = BUILD_DIR / subdir
-            tdir.mkdir(parents=True, exist_ok=True)
-            content = model.render(tgt)
-            out_path = tdir / f"{short_name}{suffix}"
-            out_path.write_text(content)
-            if tgt == "jax-ode":
-                jax_path = out_path
-            print(f"         wrote {out_path.relative_to(REPO_ROOT)}")
-
-        # Compile shared library with -O3 for ctypes/Julia C ABI
-        so_path = BUILD_DIR / f"lib{short}_plant.so"
-        cmd = ["gcc", "-O3", "-fPIC", "-shared", "-I", str(c_dir), *[str(p) for p in c_files], "-lm", "-o", str(so_path)]
-        subprocess.run(cmd, check=True)
-        print(f"         built {so_path.relative_to(REPO_ROOT)}")
-
-        assert c_hdr is not None and jax_path is not None
-        dims = _parse_plant_dims(c_hdr, jax_path)
-        entries[short] = {
-            "qname": qname,
-            "short": short,
-            **dims,
-            "balanced": bool(st.is_balanced),
-            "matched": bool(st.is_matched),
-            "n_algebraic_loops": int(st.n_algebraic_loops),
-            "targets": ["c-ode", "casadi-ode", "jax-ode", "rust-fixed-ode"],
-        }
+    selected = [spec for spec in PLANTS if not only or spec[2] in only]
+    if not selected:
+        return
+    n_workers = max(1, min(len(selected), jobs if jobs is not None else (os.cpu_count() or 1)))
+    if n_workers == 1:
+        for spec in selected:
+            short, entry, logs = _compile_one_plant(spec)
+            for line in logs:
+                print(line)
+            entries[short] = entry
+    else:
+        print(f"[rumoca] Compiling {len(selected)} plants in parallel (jobs={n_workers})")
+        with ProcessPoolExecutor(max_workers=n_workers) as ex:
+            futures = [ex.submit(_compile_one_plant, spec) for spec in selected]
+            for fut in as_completed(futures):
+                short, entry, logs = fut.result()
+                for line in logs:
+                    print(line)
+                entries[short] = entry
     _write_manifest(entries)
 
 
@@ -162,5 +213,6 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", nargs="*", help="Optional subset of short plant names to compile")
+    parser.add_argument("--jobs", "-j", type=int, default=None, help="Parallel compile workers (default: cpu_count)")
     args = parser.parse_args()
-    build_all(set(args.only) if args.only else None)
+    build_all(set(args.only) if args.only else None, jobs=args.jobs)
