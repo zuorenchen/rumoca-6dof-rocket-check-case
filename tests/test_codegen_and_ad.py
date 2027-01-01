@@ -36,6 +36,7 @@ def _load_mod(path: Path, name: str):
         ("RocketModel/Plant/OrbitalSpacecraft6DOF.mo", "RocketModel.Plant.OrbitalSpacecraft6DOF", 13),
         ("RocketModel/Plant/RocketPyPlant6DOF.mo", "RocketModel.Plant.RocketPyPlant6DOF", 13),
         (None, "RocketModel.Plant.RocketPlant6DOF_Autonomous", 25),
+        (None, "RocketModel.Plant.RocketPlant6DOF_Electron", 42),
         ("RocketModel/Navigation/StrapdownINS.mo", "RocketModel.Navigation.StrapdownINS", 16),
     ],
 )
@@ -52,6 +53,7 @@ def test_minimal_states_and_all_targets_compile(
         "OrbitalSpacecraft6DOF": "orbital",
         "RocketPyPlant6DOF": "rocketpy",
         "RocketPlant6DOF_Autonomous": "autonomous_rocket",
+        "RocketPlant6DOF_Electron": "electron_rocket",
         "StrapdownINS": "ins",
     }[qname.split(".")[-1]]
     if rel_mo is not None:
