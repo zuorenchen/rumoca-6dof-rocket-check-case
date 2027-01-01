@@ -70,6 +70,7 @@ sim: all
 
 ascent-orbit: all
 	python3 -m sim.py.ascent
+	python3 -m sim.py.ascent --vehicle electron --json-out results/electron_ascent_metrics.json
 
 validate:
 	python3 -m validation.nesc

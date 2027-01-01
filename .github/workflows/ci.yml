@@ -82,7 +82,9 @@ jobs:
         run: python3 -m validation.simupy_plots
 
       - name: Run two-stage rocket ascent-to-orbit simulation
-        run: python3 -m sim.py.ascent
+        run: |
+          python3 -m sim.py.ascent
+          python3 -m sim.py.ascent --vehicle electron --json-out results/electron_ascent_metrics.json
 
       - name: Validate RocketPy real-flight ascents
         run: make rocketpy-validate

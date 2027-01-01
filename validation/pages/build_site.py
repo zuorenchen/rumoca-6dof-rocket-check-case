@@ -23,6 +23,7 @@ from validation.pages.html_utils import (
 from validation.pages.sections import (
     render_ascent_to_orbit_section,
     render_case17_section,
+    render_electron_section,
     render_models_section,
     render_nesc_orbital_section,
     render_nesc_passive_section,
@@ -51,6 +52,7 @@ def build_site(
     nesc_raw = _load_json(results_dir / "nesc_metrics.json")
     bench_raw = _load_json(results_dir / "benchmark_metrics.json")
     ato_raw = _load_json(results_dir / "ascent_to_orbit_metrics.json")
+    el_raw = _load_json(results_dir / "electron_ascent_metrics.json")
     rpy_raw = _load_json(results_dir / "rocketpy_metrics.json")
     rpy_mc_raw = _load_json(results_dir / "rocketpy_mc_metrics.json")
     plants_raw = _load_json(build_dir / "plants_manifest.json")
@@ -58,6 +60,7 @@ def build_site(
     nesc: dict[str, Any] | None = nesc_raw if isinstance(nesc_raw, dict) else None
     bench: dict[str, Any] | None = bench_raw if isinstance(bench_raw, dict) else None
     ato: dict[str, Any] | None = ato_raw if isinstance(ato_raw, dict) else None
+    el: dict[str, Any] | None = el_raw if isinstance(el_raw, dict) else None
     rpy: dict[str, Any] | None = rpy_raw if isinstance(rpy_raw, dict) else None
     rpy_mc: dict[str, Any] | None = rpy_mc_raw if isinstance(rpy_mc_raw, dict) else None
     plants: dict[str, Any] | None = plants_raw if isinstance(plants_raw, dict) else None
@@ -105,6 +108,7 @@ def build_site(
             '<a href="#runtimes">Run Times &amp; Benchmarks</a> &middot; '
             '<a href="#rocketpy">RocketPy Real Flights</a> &middot; '
             '<a href="#ascent-to-orbit">Ascent-to-Orbit</a> &middot; '
+            '<a href="#electron">Electron Ascent</a> &middot; '
             '<a href="#models">Models &amp; Codegen</a>'
             "</p>"
         ),
@@ -116,6 +120,7 @@ def build_site(
     body.extend(render_runtimes_section(nesc, bench, rpy))
     body.extend(render_rocketpy_section(rpy, rpy_mc, has_plot))
     body.extend(render_ascent_to_orbit_section(ato, has_plot))
+    body.extend(render_electron_section(el, has_plot))
     body.extend(render_models_section(plants, junit))
 
     index_path = output_dir / "index.html"

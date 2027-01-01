@@ -686,6 +686,59 @@ def render_ascent_to_orbit_section(
     return body
 
 
+def render_electron_section(el: dict[str, Any] | None, has_plot: Callable[[str], bool]) -> list[str]:
+    """Electron-class LOX/RP-1 42-state closed-loop ascent (throttle + slosh + flex + notch)."""
+    body = ['<h2 id="electron">8. Electron-Class LOX/RP-1 Two-Stage Ascent (42-State RocketPlant6DOF)</h2>']
+    entries = [el[k] for k in ("electron_mekf", "electron_ukf") if isinstance(el, dict) and isinstance(el.get(k), dict)]
+    body.append(
+        '<p class="note">Synthetic Electron-class vehicle (no ground truth): single throttle+TVC engine per stage, '
+        "propellant slosh pendulums, two flexible bending modes, bending notch filter, 200 kg payload to a 400 km "
+        "circular orbit. Slosh/flex/throttle are compile-time/runtime toggles that are off for NESC Case 17.</p>"
+    )
+    if entries:
+        rows = []
+        for e in entries:
+            bo = e.get("burnout_elements", {})
+            rows.append([
+                (_esc(str(e.get("nav_filter", "")).upper()), False),
+                (_fmt(e.get("t_bo1"), ".1f", " s"), True),
+                (_fmt(e.get("t_bo2"), ".1f", " s"), True),
+                (f'{_fmt(bo.get("hp_km"), ".1f")} × {_fmt(bo.get("ha_km"), ".1f")}', True),
+                (_fmt(bo.get("ecc"), ".5f"), True),
+                (_fmt(e.get("min_orb_alt_km"), ".1f", " km"), True),
+                (_fmt(e.get("prop_margin_kg"), ".1f", " kg"), True),
+                (_fmt(e.get("max_ax_g"), ".2f", " g"), True),
+                (_fmt(e.get("max_qbar_kpa"), ".1f", " kPa"), True),
+                (_fmt((e.get("max_slosh_disp_m") or 0.0) * 1e3, ".1f", " mm"), True),
+                (_fmt((e.get("max_flex_tip_m") or 0.0) * 1e3, ".2f", " mm"), True),
+                (_fmt(e.get("nav_pos_rmse_m"), ".2f", " m"), True),
+            ])
+        body.append(
+            _render_table(
+                [
+                    ("Filter", False),
+                    ("t_bo1", True),
+                    ("t_bo2", True),
+                    ("hp × ha [km]", True),
+                    ("ecc", True),
+                    ("Min Orbit Alt", True),
+                    ("Prop Margin", True),
+                    ("Peak Axial", True),
+                    ("Peak q̄", True),
+                    ("Slosh Disp", True),
+                    ("Flex Tip", True),
+                    ("Nav Pos RMSE", True),
+                ],
+                rows,
+            )
+        )
+    else:
+        body.append('<p class="note">No Electron metrics available.</p>')
+    if has_plot("plots/electron_flex_slosh.png"):
+        body.append(_figure("plots/electron_flex_slosh.png", "Electron flex/slosh/throttle diagnostics", "Throttle, axial acceleration, slosh displacement and flex tip deflection through the closed-loop ascent."))
+    return body
+
+
 def render_models_section(plants: dict[str, Any] | None, junit: dict[str, int] | None) -> list[str]:
     body = ['<h2 id="models">8. Modelica Plants &amp; Multi-Target Codegen</h2>']
     if isinstance(plants, dict) and plants.get("plants"):
