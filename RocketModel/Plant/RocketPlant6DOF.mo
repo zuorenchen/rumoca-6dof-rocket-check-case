@@ -333,7 +333,7 @@ equation
     M_ctrl_eff[3] = M_ctrl_bz;
   end if;
 
-  // Aerodynamics (NESC tabular or Electron slender-body axisymmetric)
+  // Aerodynamics (NESC tabular or TwoStageLV slender-body axisymmetric)
   if Vehicle.use_slender_aero then
     F_aero_b = Aero.slenderForceBody(
       v_rel_b, qbar_Pa, mach,

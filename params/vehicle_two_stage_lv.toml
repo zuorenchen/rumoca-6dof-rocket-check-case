@@ -1,4 +1,4 @@
-# Electron-class two-stage LOX/RP-1 reference rocket (200 kg payload -> 400 km circular orbit).
+# TwoStageLV-class two-stage LOX/RP-1 reference rocket (200 kg payload -> 400 km circular orbit).
 # Single throttleable + TVC-gimbaled engine per stage; L = 18.0 m, D = 1.20 m (L/D = 15).
 # Regenerate derived Modelica/C files with: python3 -m tools.gen_params
 

@@ -408,7 +408,7 @@ def make_flex_slosh_plot(runs: list[dict[str, Any]], out_path: Path) -> None:
     ax.legend(loc="best", fontsize=7.5)
 
     fig.suptitle(
-        "Electron-Class LOX/RP-1 42-State Throttle, Slosh & Flexible Bending Diagnostics",
+        "TwoStageLV-Class LOX/RP-1 42-State Throttle, Slosh & Flexible Bending Diagnostics",
         fontsize=12,
         fontweight="bold",
     )

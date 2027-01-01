@@ -76,7 +76,7 @@ def run_closed_loop_ascent_to_orbit(
     """Run closed-loop GNC ascent (200 Hz C99 G+N+C on Modelica RocketPlant6DOF) and 8 h orbit.
 
     Supports both ``vehicle="nesc"`` (25-state solid reference, bit-identical defaults) and
-    ``vehicle="electron"`` (42-state LOX/RP-1 rocket with throttle, slosh, flex, and notch filter).
+    ``vehicle="two_stage_lv"`` (42-state LOX/RP-1 rocket with throttle, slosh, flex, and notch filter).
     """
     is_nesc = vehicle == "nesc"
     if not is_nesc:
@@ -120,7 +120,7 @@ def run_closed_loop_ascent_to_orbit(
         if rk4_substeps is None:
             rk4_substeps = 2
         if ascent_plant is None:
-            ascent_plant = CPlant.from_build("electron_rocket")
+            ascent_plant = CPlant.from_build("two_stage_lv_rocket")
         if plant is None:
             plant = ascent_plant
     else:

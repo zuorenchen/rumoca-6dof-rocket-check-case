@@ -20,11 +20,11 @@
 
 ---
 
-## Low Priority: Electron Flex/Slosh Follow-ups
+## Low Priority: TwoStageLV Flex/Slosh Follow-ups
 - Slosh unit tests: pendulum frequency vs Dodge (<0.5 %) and damping log-decrement.
 - Zero-g free-float momentum conservation (1e-10) and empty-tank smoothness / finite Jacobians.
 - Flex `f1(m)`/`f2(m)` scheduling and IMU coupling tests; 4-way ablation test (rigid / +slosh / +flex / +both).
-- Dispersion robustness: Electron ascent currently fails at ±15 m/s wind and ±1° pad tilt (no apogee-trim feedback; naive trim made nominal worse). Re-tune kick/Max-Q throttle or add better S1 pitch law; add crosswind/tilt tests.
+- Dispersion robustness: TwoStageLV ascent currently fails at ±15 m/s wind and ±1° pad tilt (no apogee-trim feedback; naive trim made nominal worse). Re-tune kick/Max-Q throttle or add better S1 pitch law; add crosswind/tilt tests.
 
 ---
 

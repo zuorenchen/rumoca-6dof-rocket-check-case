@@ -12,7 +12,7 @@ void gnc_default_gps_spec(GNCGPSSpec *spec);
 void gnc_default_guidance_config(GNCGuidanceConfig *cfg);
 void gnc_default_control_gains(GNCControlGains *gains);
 void gnc_default_vehicle_nesc(GNCVehicleConfig *v);
-void gnc_default_vehicle_electron(GNCVehicleConfig *v);
+void gnc_default_vehicle_two_stage_lv(GNCVehicleConfig *v);
 void gnc_default_notch_config(GNCNotchConfig *notch, double sample_rate_hz);
 
 int gnc_init(

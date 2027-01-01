@@ -686,12 +686,12 @@ def render_ascent_to_orbit_section(
     return body
 
 
-def render_electron_section(el: dict[str, Any] | None, has_plot: Callable[[str], bool]) -> list[str]:
-    """Electron-class LOX/RP-1 42-state closed-loop ascent (throttle + slosh + flex + notch)."""
-    body = ['<h2 id="electron">8. Electron-Class LOX/RP-1 Two-Stage Ascent (42-State RocketPlant6DOF)</h2>']
-    entries = [el[k] for k in ("electron_mekf", "electron_ukf") if isinstance(el, dict) and isinstance(el.get(k), dict)]
+def render_two_stage_lv_section(el: dict[str, Any] | None, has_plot: Callable[[str], bool]) -> list[str]:
+    """TwoStageLV-class LOX/RP-1 42-state closed-loop ascent (throttle + slosh + flex + notch)."""
+    body = ['<h2 id="two_stage_lv">8. TwoStageLV-Class LOX/RP-1 Two-Stage Ascent (42-State RocketPlant6DOF)</h2>']
+    entries = [el[k] for k in ("two_stage_lv_mekf", "two_stage_lv_ukf") if isinstance(el, dict) and isinstance(el.get(k), dict)]
     body.append(
-        '<p class="note">Synthetic Electron-class vehicle (no ground truth): single throttle+TVC engine per stage, '
+        '<p class="note">Synthetic TwoStageLV-class vehicle (no ground truth): single throttle+TVC engine per stage, '
         "propellant slosh pendulums, two flexible bending modes, bending notch filter, 200 kg payload to a 400 km "
         "circular orbit. Slosh/flex/throttle are compile-time/runtime toggles that are off for NESC Case 17.</p>"
     )
@@ -733,9 +733,9 @@ def render_electron_section(el: dict[str, Any] | None, has_plot: Callable[[str],
             )
         )
     else:
-        body.append('<p class="note">No Electron metrics available.</p>')
-    if has_plot("plots/electron_flex_slosh.png"):
-        body.append(_figure("plots/electron_flex_slosh.png", "Electron flex/slosh/throttle diagnostics", "Throttle, axial acceleration, slosh displacement and flex tip deflection through the closed-loop ascent."))
+        body.append('<p class="note">No TwoStageLV metrics available.</p>')
+    if has_plot("plots/two_stage_lv_flex_slosh.png"):
+        body.append(_figure("plots/two_stage_lv_flex_slosh.png", "TwoStageLV flex/slosh/throttle diagnostics", "Throttle, axial acceleration, slosh displacement and flex tip deflection through the closed-loop ascent."))
     return body
 
 

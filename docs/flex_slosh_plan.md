@@ -1,10 +1,10 @@
-# Implementation Plan: Flexible Body, Propellant Sloshing & Electron-Class LOX/RP-1 Rocket
+# Implementation Plan: Flexible Body, Propellant Sloshing & TwoStageLV-Class LOX/RP-1 Rocket
 
-Add flexible structural bending modes, propellant sloshing, and throttleable liquid propulsion to `RocketPlant6DOF.mo` alongside an Electron-class two-stage LOX/RP-1 reference vehicle (`200 kg` payload → `400 km` circular orbit), while keeping the NESC Case 17 build (`14` states) and existing NESC closed-loop build (`25` states) byte-identical.
+Add flexible structural bending modes, propellant sloshing, and throttleable liquid propulsion to `RocketPlant6DOF.mo` alongside an TwoStageLV-class two-stage LOX/RP-1 reference vehicle (`200 kg` payload → `400 km` circular orbit), while keeping the NESC Case 17 build (`14` states) and existing NESC closed-loop build (`25` states) byte-identical.
 
 ---
 
-## 1. Electron-Class LOX/RP-1 Reference Vehicle Design (`params/vehicle_electron.toml`)
+## 1. TwoStageLV-Class LOX/RP-1 Reference Vehicle Design (`params/vehicle_two_stage_lv.toml`)
 
 Sized to match Rocket Lab Electron geometry ($L = 18.0\text{ m}$, $D = 1.20\text{ m}$, $L/D = 15$, $S_{\text{ref}} = 1.131\text{ m}^2$), simplified to a single throttleable + TVC-gimbaled engine on each stage:
 
@@ -60,16 +60,16 @@ States: $(\eta_{y,i}, \dot{\eta}_{y,i}, \eta_{z,i}, \dot{\eta}_{z,i})$ for $i \i
   $$\ddot{\eta}_{a,i} = \frac{Q_{a,i}}{M_{f,i}(m)} - 2\zeta_{f,i}\omega_{f,i}(m)\dot{\eta}_{a,i} - \omega_{f,i}(m)^2\eta_{a,i}, \qquad a \in \{y, z\}$$
   $$Q_{a,i} = \phi_i(x_{\text{noz}}) F_{\text{tvc},a} + \phi_i(x_{\text{cp}}) F_{\text{aero},a} + \sum_k \phi_i(x_{p,k}) F_{s,a,k}$$
 - TVC nozzle slope + lateral offset moment coupling and IMU local rate/specific-force coupling.
-- Arithmetic runtime `enabled` parameter on both `PropellantSlosh.mo` and `FlexBody.mo` so one `electron_rocket` binary runs all 4 ablation cases.
+- Arithmetic runtime `enabled` parameter on both `PropellantSlosh.mo` and `FlexBody.mo` so one `two_stage_lv_rocket` binary runs all 4 ablation cases.
 
 ---
 
 ## 3. Ordered Implementation Phases
 
 ### Phase 1 — Multi-Vehicle TOML Parameters & Codegen
-- Create `params/vehicle_electron.toml`.
-- Update `tools/gen_params.py` to emit `RocketModel/Generated/VehicleBase.mo`, `RocketModel/Generated/VehicleNESC.mo` (`extends VehicleBase`), `RocketModel/Generated/VehicleElectron.mo` (`extends VehicleBase`), and Electron constants in `controller/gnc_c/gnc_params.h`.
-- Update `rocket_params.py` to load `VEHICLE_ELECTRON` and expose `get_vehicle_params("nesc" | "electron")`.
+- Create `params/vehicle_two_stage_lv.toml`.
+- Update `tools/gen_params.py` to emit `RocketModel/Generated/VehicleBase.mo`, `RocketModel/Generated/VehicleNESC.mo` (`extends VehicleBase`), `RocketModel/Generated/VehicleTwoStageLV.mo` (`extends VehicleBase`), and TwoStageLV constants in `controller/gnc_c/gnc_params.h`.
+- Update `rocket_params.py` to load `VEHICLE_TWO_STAGE_LV` and expose `get_vehicle_params("nesc" | "two_stage_lv")`.
 
 ### Phase 2 — Modelica Submodels & Unified `RocketPlant6DOF.mo`
 - Create `RocketModel/Hardware/ThrottleActuator.mo` (+1 state).
@@ -77,7 +77,7 @@ States: $(\eta_{y,i}, \dot{\eta}_{y,i}, \eta_{z,i}, \dot{\eta}_{z,i})$ for $i \i
 - Extend `MassProperties.mo`, `Propulsion.mo`, `Aero.mo` with parameterized liquid/slender-body helpers (leaving NESC functions untouched).
 - Extend `TVCActuator.mo` (`theta_noz_flex[2]`, `w_noz_flex[2]`) and `IMUSensor.mo` (`domega_flex_b[3]`, `df_flex_b[3]`).
 - Update `RocketPlant6DOF.mo` with `replaceable package Vehicle` and `enable_throttle`, `enable_slosh`, `enable_flex` (all default `false`).
-- Add `RocketPlant6DOF_Electron` (`42` states) to `sim/py/build_plants.py`, `sim/py/plant_wrapper.py`, and update `RocketModel/model_hierarchy.md`.
+- Add `RocketPlant6DOF_TwoStageLV` (`42` states) to `sim/py/build_plants.py`, `sim/py/plant_wrapper.py`, and update `RocketModel/model_hierarchy.md`.
 
 ### Phase 3 — Static C99 GNC Upgrades (`controller/gnc_c/`)
 - `gnc_types.h`: `GNCVehicleConfig`, `GNCBiquad`, `GNCNotchConfig`, `throttle_cmd` in `GNCTVCCommand`.
@@ -86,15 +86,15 @@ States: $(\eta_{y,i}, \dot{\eta}_{y,i}, \eta_{z,i}, \dot{\eta}_{z,i})$ for $i \i
 - Update `controller/gnc/c_bridge.py`, `controller/gnc/specs.py`, and `tests/test_constants_sync.py`.
 
 ### Phase 4 — Python Closed-Loop Runner, Sub-stepping & Plots (`sim/py/ascent/`)
-- Support `vehicle="electron"`, `rk4_substeps=2`, throttle wiring, clean slosh/flex reset at staging, and flex/slosh/throttle telemetry logging.
-- Add `make_flex_slosh_plot` in `sim/py/ascent/plots.py` and `--vehicle {nesc,electron,both}` in `sim/py/ascent/cli.py`.
+- Support `vehicle="two_stage_lv"`, `rk4_substeps=2`, throttle wiring, clean slosh/flex reset at staging, and flex/slosh/throttle telemetry logging.
+- Add `make_flex_slosh_plot` in `sim/py/ascent/plots.py` and `--vehicle {nesc,two_stage_lv,both}` in `sim/py/ascent/cli.py`.
 
 ### Phase 5 — Verification Tests
-- Add `tests/test_flex_slosh_electron.py`: slosh frequency/damping, zero-g momentum conservation, empty-tank smoothness & finite CasADi/JAX AD Jacobians, flex frequency scaling & IMU coupling, non-collocated notch stability proof, and full 42-state Electron closed-loop ascent to `400 km` circular orbit (MEKF & UKF) + 4-way ablation + crosswind/pad-tilt dispersion.
+- Add `tests/test_flex_slosh_two_stage_lv.py`: slosh frequency/damping, zero-g momentum conservation, empty-tank smoothness & finite CasADi/JAX AD Jacobians, flex frequency scaling & IMU coupling, non-collocated notch stability proof, and full 42-state TwoStageLV closed-loop ascent to `400 km` circular orbit (MEKF & UKF) + 4-way ablation + crosswind/pad-tilt dispersion.
 - Verify `make params-check`, `make all`, `ruff check .`, `make secret-check`, NESC Case 17 CSV byte-identity, and NESC 25-state MEKF/UKF bit-identity.
 
-## 4. Implementation Status (branch `feat/flex-slosh-electron`)
+## 4. Implementation Status (branch `feat/flex-slosh-two_stage_lv`)
 
 Phases 1–5 implemented. Measured (MEKF, S1 248 kN, guidance: vertical rise 8 s, kick end 22 s, kick bias 6°, Max-Q throttle 0.75 over 40–65 s): orbit altitude 398.9–402.0 km, SECO propellant margin 48 kg, peak q̄ 43 kPa, peak axial 4.5 g, nav pos RMSE 0.76 m. NESC Case 17 (14/25-state) bit-identical. S1 thrust was raised from 224 to 248 kN during tuning (224 kN left ~3 kg margin).
 
-Deferred (see `plan.md`, low priority): slosh frequency/damping and zero-g conservation unit tests, wind/pad-tilt dispersion robustness, Electron-specific dispersion tests.
+Deferred (see `plan.md`, low priority): slosh frequency/damping and zero-g conservation unit tests, wind/pad-tilt dispersion robustness, TwoStageLV-specific dispersion tests.

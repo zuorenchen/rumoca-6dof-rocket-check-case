@@ -63,44 +63,44 @@
 
 #define GNC_DELTA_XCG_STAGE_M  (GNC_S1_XCG_EMPTY - GNC_S2_XCG_FULL)
 
-/* Electron-class LOX/RP-1 two-stage rocket parameters */
-#define GNC_EL_RADIUS_M        0.6
-#define GNC_EL_COAST_S         12.0
-#define GNC_EL_MIN_THROTTLE    0.4
-#define GNC_EL_MAX_AXIAL_G     4.5
-#define GNC_EL_MAX_Q_THROTTLE  0.75
-#define GNC_EL_MAX_Q_START_S   40.0
-#define GNC_EL_MAX_Q_END_S     65.0
+/* TwoStageLV-class LOX/RP-1 two-stage rocket parameters */
+#define GNC_TS_RADIUS_M        0.6
+#define GNC_TS_COAST_S         12.0
+#define GNC_TS_MIN_THROTTLE    0.4
+#define GNC_TS_MAX_AXIAL_G     4.5
+#define GNC_TS_MAX_Q_THROTTLE  0.75
+#define GNC_TS_MAX_Q_START_S   40.0
+#define GNC_TS_MAX_Q_END_S     65.0
 
-#define GNC_EL_S1_M_FULL       13160.0
-#define GNC_EL_S1_M_EMPTY      3710.0
-#define GNC_EL_S1_IYY_FULL     205953.7
-#define GNC_EL_S1_IYY_EMPTY    61035.2
-#define GNC_EL_S1_XCG_FULL     9.889
-#define GNC_EL_S1_XCG_EMPTY    5.919
-#define GNC_EL_S1_THRUST_N     248000.0
-#define GNC_EL_S1_ISP_S        315.0
-#define GNC_EL_S1_NOZ_AREA_M2  0.25
-#define GNC_EL_S1_MDOT_KG_S    (GNC_EL_S1_THRUST_N / (GNC_EL_S1_ISP_S * GNC_G0_STD))
-#define GNC_EL_S1_BURN_S       ((GNC_EL_S1_M_FULL - GNC_EL_S1_M_EMPTY) / GNC_EL_S1_MDOT_KG_S)
-#define GNC_EL_S1_XNOZ_VRS_M   17.5
+#define GNC_TS_S1_M_FULL       13160.0
+#define GNC_TS_S1_M_EMPTY      3710.0
+#define GNC_TS_S1_IYY_FULL     205953.7
+#define GNC_TS_S1_IYY_EMPTY    61035.2
+#define GNC_TS_S1_XCG_FULL     9.889
+#define GNC_TS_S1_XCG_EMPTY    5.919
+#define GNC_TS_S1_THRUST_N     248000.0
+#define GNC_TS_S1_ISP_S        315.0
+#define GNC_TS_S1_NOZ_AREA_M2  0.25
+#define GNC_TS_S1_MDOT_KG_S    (GNC_TS_S1_THRUST_N / (GNC_TS_S1_ISP_S * GNC_G0_STD))
+#define GNC_TS_S1_BURN_S       ((GNC_TS_S1_M_FULL - GNC_TS_S1_M_EMPTY) / GNC_TS_S1_MDOT_KG_S)
+#define GNC_TS_S1_XNOZ_VRS_M   17.5
 
-#define GNC_EL_S2_M_FULL       2710.0
-#define GNC_EL_S2_M_EMPTY      460.0
-#define GNC_EL_S2_IYY_FULL     2656.1
-#define GNC_EL_S2_IYY_EMPTY    1230.6
-#define GNC_EL_S2_XCG_FULL     3.872
-#define GNC_EL_S2_XCG_EMPTY    3.154
-#define GNC_EL_S2_THRUST_N     28000.0
-#define GNC_EL_S2_ISP_S        343.0
-#define GNC_EL_S2_MDOT_KG_S    (GNC_EL_S2_THRUST_N / (GNC_EL_S2_ISP_S * GNC_G0_STD))
-#define GNC_EL_S2_BURN_S       ((GNC_EL_S2_M_FULL - GNC_EL_S2_M_EMPTY) / GNC_EL_S2_MDOT_KG_S)
-#define GNC_EL_S2_XNOZ_VRS_M   6.0
+#define GNC_TS_S2_M_FULL       2710.0
+#define GNC_TS_S2_M_EMPTY      460.0
+#define GNC_TS_S2_IYY_FULL     2656.1
+#define GNC_TS_S2_IYY_EMPTY    1230.6
+#define GNC_TS_S2_XCG_FULL     3.872
+#define GNC_TS_S2_XCG_EMPTY    3.154
+#define GNC_TS_S2_THRUST_N     28000.0
+#define GNC_TS_S2_ISP_S        343.0
+#define GNC_TS_S2_MDOT_KG_S    (GNC_TS_S2_THRUST_N / (GNC_TS_S2_ISP_S * GNC_G0_STD))
+#define GNC_TS_S2_BURN_S       ((GNC_TS_S2_M_FULL - GNC_TS_S2_M_EMPTY) / GNC_TS_S2_MDOT_KG_S)
+#define GNC_TS_S2_XNOZ_VRS_M   6.0
 
-#define GNC_EL_DELTA_XCG_M     (GNC_EL_S1_XCG_EMPTY - GNC_EL_S2_XCG_FULL)
-#define GNC_EL_NOTCH_F0_HZ     7.2
-#define GNC_EL_NOTCH_BW_HZ     3.5
-#define GNC_EL_NOTCH_DEPTH_DB  -30.0
-#define GNC_EL_LPF_CUTOFF_HZ   10.0
+#define GNC_TS_DELTA_XCG_M     (GNC_TS_S1_XCG_EMPTY - GNC_TS_S2_XCG_FULL)
+#define GNC_TS_NOTCH_F0_HZ     7.2
+#define GNC_TS_NOTCH_BW_HZ     3.5
+#define GNC_TS_NOTCH_DEPTH_DB  -30.0
+#define GNC_TS_LPF_CUTOFF_HZ   10.0
 
 #endif /* ROCKET_GNC_PARAMS_H */

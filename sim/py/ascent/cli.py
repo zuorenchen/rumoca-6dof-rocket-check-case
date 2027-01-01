@@ -109,7 +109,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run two-stage rocket ascent-to-orbit continuation simulation.")
     parser.add_argument(
         "--vehicle",
-        choices=("nesc", "electron", "both"),
+        choices=("nesc", "two_stage_lv", "both"),
         default="nesc",
         help="Vehicle configuration to simulate (default: nesc).",
     )
@@ -153,8 +153,8 @@ def main() -> None:
     parser.add_argument(
         "--flex-slosh-plot",
         type=Path,
-        default=PLOTS_DIR / "electron_flex_slosh.png",
-        help="Output PNG path for the Electron flex/slosh/throttle diagnostics figure.",
+        default=PLOTS_DIR / "two_stage_lv_flex_slosh.png",
+        help="Output PNG path for the TwoStageLV flex/slosh/throttle diagnostics figure.",
     )
     parser.add_argument(
         "--json-out",
@@ -201,10 +201,10 @@ def main() -> None:
             make_tvc_command_plot(gnc_runs, args.tvc_plot)
 
     el_runs: list[dict[str, Any]] = []
-    if args.vehicle in ("electron", "both"):
+    if args.vehicle in ("two_stage_lv", "both"):
         for nf in (filters or ["mekf"]):
             res = run_closed_loop_ascent_to_orbit(
-                vehicle="electron",
+                vehicle="two_stage_lv",
                 nav_filter=nf,
                 t_end=args.t_end,
                 wind_e0_mps=args.wind_e0,
@@ -216,7 +216,7 @@ def main() -> None:
                 notch_enabled=True,
             )
             el_runs.append(res)
-            payload[f"electron_{nf}"] = _summarize_gnc_run(res)
+            payload[f"two_stage_lv_{nf}"] = _summarize_gnc_run(res)
         make_flex_slosh_plot(el_runs, args.flex_slosh_plot)
 
     if args.json_out:
@@ -260,11 +260,11 @@ def main() -> None:
             )
 
     if el_runs:
-        print("=== Electron-Class LOX/RP-1 42-State Closed-Loop Verification ===")
+        print("=== TwoStageLV-Class LOX/RP-1 42-State Closed-Loop Verification ===")
         for r in el_runs:
             bo = r["burnout_elements"]
             print(
-                f"  Electron {r['nav_filter'].upper()} (flex+slosh+throttle+notch): "
+                f"  TwoStageLV {r['nav_filter'].upper()} (flex+slosh+throttle+notch): "
                 f"t_bo1={r['t_bo1']:.2f} s, coast={r['coast_s']:.2f} s, t_bo2={r['t_bo2']:.2f} s"
             )
             print(

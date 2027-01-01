@@ -17,7 +17,7 @@ Minimal-state 6-DoF rocket & spacecraft simulator written in Modelica for [Rumoc
 
 Live tables, runtime metrics, and plots are generated directly from CI simulation outputs and published to:
 
-- **[https://zuorenchen.github.io/rumoca-6dof-rocket-check-case/](https://zuorenchen.github.io/rumoca-6dof-rocket-check-case/)** — All 37 NESC cases (with velocity, position, attitude, rate, density, and runtime metrics), Case 17 event timing & channel errors, all 422 SimuPy-Flight-style comparison plots, C99 HIL / JAX benchmarks, 4 RocketPy real-flight ascents (including Camões GNSS & AirBrakes), and 8 h ascent-to-orbit verification (open-loop and closed-loop TVC GNC with MEKF/UKF navigation).
+- **[https://zuorenchen.github.io/rumoca-6dof-rocket-check-case/](https://zuorenchen.github.io/rumoca-6dof-rocket-check-case/)** — All 37 NESC cases (with velocity, position, attitude, rate, density, and runtime metrics), Case 17 event timing & channel errors, all 422 SimuPy-Flight-style comparison plots, C99 HIL / JAX benchmarks, 4 RocketPy real-flight ascents (including Camões GNSS & AirBrakes), 8 h ascent-to-orbit verification (open-loop and closed-loop TVC GNC with MEKF/UKF navigation), and the synthetic TwoStageLV LOX/RP-1 closed-loop ascent to a 400 km orbit (throttle, slosh, flex, notch).
 - **[docs/nesc_errata.md](docs/nesc_errata.md)** — Complete 16-item catalog of NASA NESC documentation mistakes, mismatches, and archive defects.
 
 To build the exact same static site locally into `build/site/index.html`, run `make pages` after running the simulation scripts.
@@ -45,7 +45,12 @@ RocketModel/
     Aero.mo                       1-D clamped lookup tables (twostage_aero.dml) + smooth surrogate mode
     Table1D.mo                    AD-safe clamped 1-D uniform-grid lookup tables (32 / 64 / 128 knots)
     BarrowmanAero.mo              Parameterized Mach drag + multi-surface Barrowman lifting/fin aerodynamics
+  Generated/                      Codegen'd `VehicleBase/VehicleNESC/VehicleTwoStageLV` parameter packages (from `params/*.toml`)
+  Dynamics/
+    PropellantSlosh.mo            Toggleable 2-tank, 2-axis slosh pendulums (+8 states)
+    FlexBody.mo                   Toggleable 2-mode free-free bending (+8 states, mass-scheduled, IMU/nozzle coupling)
   Hardware/
+    ThrottleActuator.mo           Toggleable throttle lag actuator (TwoStageLV)
     TVCActuator.mo                Toggleable 2-state 5 Hz / ±15° TVC nozzle actuator (cone/box clamp + wrench)
     IMUSensor.mo                  Toggleable LN-200S IMU (lever arm, 6 bias drift states, cal matrix, saturation)
     GPSSensor.mo                  Toggleable TR-2S LEO GPS (lever arm, 3 position bias states, noise inputs)
@@ -56,7 +61,7 @@ RocketModel/
     EarthAtmosphereBase6DOF.mo    Shared Earth-rotating geodesy, J2/1/r², NED/Euler, airspeed, & qbar base
     RigidBodyBase6DOF.mo          Shared US76 + linear wind-shear base with diagonal inertia
     PassiveBodyBase6DOF.mo        Shared constant-mass isotropic-drag base
-    RocketPlant6DOF.mo            Unified rocket plant (14-state default; compile-time TVC/IMU/GPS switches → 25-state build)
+    RocketPlant6DOF.mo            Unified rocket plant (14-state default; TVC/IMU/GPS switches → 25-state; with throttle/slosh/flex on the replaceable `VehicleTwoStageLV` package → 42-state `RocketPlant6DOF_TwoStageLV`)
     PassiveSphere6DOF.mo          13-state passive sphere (Atmos 01, 04–10)
     PassiveBrick6DOF.mo           13-state asymmetric brick with rotational damping (Atmos 02–03)
     OrbitalSpacecraft6DOF.mo      13-state orbital spacecraft plant (all 26 Orbit 02–11 cases)
@@ -76,7 +81,7 @@ sim/
     plant_wrapper.py              ctypes wrapper with dynamic y_slot/p_slot lookup
     ic_builder.py                 Converts geodetic/NED/LVLH ICs (incl. 2-3-1) to J2000 ECI SI state
     run_nesc.py                   Runs Atmos 01–10, 17, and Orbit 02–11 via DOP853 (exact pulse segments)
-    ascent/                       8 h ascent-to-orbit package (open_loop, closed_loop, plots, cli)
+    ascent/                       8 h ascent-to-orbit package (open_loop, closed_loop for `--vehicle nesc|two_stage_lv`, plots, cli)
 validation/
   fetch_reference.py              Downloads & extracts NESC models and all 37 check-case CSV archives
   simupy_plots.py                 Generates SimuPy-Flight-style plots + manifest.json (nesc_testcase_helper.py)
@@ -104,6 +109,9 @@ third_party/
 tests/                            Unit, codegen/AD, plotting, RocketPy, site link-check & 37-case pytest suite
 pyproject.toml                    Pytest pythonpath and Ruff linter configuration
 ```
+
+### TwoStageLV: Synthetic Two-Stage LOX/RP-1 Launch Vehicle
+A Rocket Lab Electron-sized two-stage LOX/RP-1 vehicle (single throttle+TVC engine per stage, 200 kg payload → 400 km circular orbit) defined in [`params/vehicle_two_stage_lv.toml`](params/vehicle_two_stage_lv.toml). It adds toggleable propellant slosh, flexible bending modes, throttle, and a GNC bending notch / Max-Q throttle bucket / axial-g limiter; all are **off** in the NESC builds, so Case 17 stays bit-identical. There is no external ground truth; verification is closed-loop (MEKF/UKF): `python3 -m sim.py.ascent --vehicle two_stage_lv` (see [docs/flex_slosh_plan.md](docs/flex_slosh_plan.md) and the Pages "TwoStageLV Ascent" section). Known limitation: the ascent is not yet robust to ±15 m/s wind / ±1° pad tilt (tracked in `plan.md`).
 
 ### Minimal States (No `Modelica.Mechanics.MultiBody` Overhead)
 | State | Dim | `RocketPlant6DOF` | Passive / Orbital / RocketPy Plants | Notes |

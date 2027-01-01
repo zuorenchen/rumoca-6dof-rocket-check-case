@@ -105,41 +105,41 @@ void gnc_default_vehicle_nesc(GNCVehicleConfig *v)
     v->s2_nozzle_area_m2 = 0.0;
 }
 
-void gnc_default_vehicle_electron(GNCVehicleConfig *v)
+void gnc_default_vehicle_two_stage_lv(GNCVehicleConfig *v)
 {
     memset(v, 0, sizeof(*v));
     v->is_liquid = 1;
-    v->coast_s = GNC_EL_COAST_S;
-    v->min_throttle = GNC_EL_MIN_THROTTLE;
-    v->max_axial_g = GNC_EL_MAX_AXIAL_G;
-    v->max_q_throttle = GNC_EL_MAX_Q_THROTTLE;
-    v->max_q_start_s = GNC_EL_MAX_Q_START_S;
-    v->max_q_end_s = GNC_EL_MAX_Q_END_S;
+    v->coast_s = GNC_TS_COAST_S;
+    v->min_throttle = GNC_TS_MIN_THROTTLE;
+    v->max_axial_g = GNC_TS_MAX_AXIAL_G;
+    v->max_q_throttle = GNC_TS_MAX_Q_THROTTLE;
+    v->max_q_start_s = GNC_TS_MAX_Q_START_S;
+    v->max_q_end_s = GNC_TS_MAX_Q_END_S;
 
-    v->s1_m_full = GNC_EL_S1_M_FULL;
-    v->s1_m_empty = GNC_EL_S1_M_EMPTY;
-    v->s1_iyy_full = GNC_EL_S1_IYY_FULL;
-    v->s1_iyy_empty = GNC_EL_S1_IYY_EMPTY;
-    v->s1_xcg_full = GNC_EL_S1_XCG_FULL;
-    v->s1_xcg_empty = GNC_EL_S1_XCG_EMPTY;
-    v->s1_thrust_n = GNC_EL_S1_THRUST_N;
-    v->s1_isp_s = GNC_EL_S1_ISP_S;
-    v->s1_mdot_kg_s = GNC_EL_S1_MDOT_KG_S;
-    v->s1_burn_s = GNC_EL_S1_BURN_S;
-    v->s1_x_noz_vrs_m = GNC_EL_S1_XNOZ_VRS_M;
-    v->s1_nozzle_area_m2 = GNC_EL_S1_NOZ_AREA_M2;
+    v->s1_m_full = GNC_TS_S1_M_FULL;
+    v->s1_m_empty = GNC_TS_S1_M_EMPTY;
+    v->s1_iyy_full = GNC_TS_S1_IYY_FULL;
+    v->s1_iyy_empty = GNC_TS_S1_IYY_EMPTY;
+    v->s1_xcg_full = GNC_TS_S1_XCG_FULL;
+    v->s1_xcg_empty = GNC_TS_S1_XCG_EMPTY;
+    v->s1_thrust_n = GNC_TS_S1_THRUST_N;
+    v->s1_isp_s = GNC_TS_S1_ISP_S;
+    v->s1_mdot_kg_s = GNC_TS_S1_MDOT_KG_S;
+    v->s1_burn_s = GNC_TS_S1_BURN_S;
+    v->s1_x_noz_vrs_m = GNC_TS_S1_XNOZ_VRS_M;
+    v->s1_nozzle_area_m2 = GNC_TS_S1_NOZ_AREA_M2;
 
-    v->s2_m_full = GNC_EL_S2_M_FULL;
-    v->s2_m_empty = GNC_EL_S2_M_EMPTY;
-    v->s2_iyy_full = GNC_EL_S2_IYY_FULL;
-    v->s2_iyy_empty = GNC_EL_S2_IYY_EMPTY;
-    v->s2_xcg_full = GNC_EL_S2_XCG_FULL;
-    v->s2_xcg_empty = GNC_EL_S2_XCG_EMPTY;
-    v->s2_thrust_n = GNC_EL_S2_THRUST_N;
-    v->s2_isp_s = GNC_EL_S2_ISP_S;
-    v->s2_mdot_kg_s = GNC_EL_S2_MDOT_KG_S;
-    v->s2_burn_s = GNC_EL_S2_BURN_S;
-    v->s2_x_noz_vrs_m = GNC_EL_S2_XNOZ_VRS_M;
+    v->s2_m_full = GNC_TS_S2_M_FULL;
+    v->s2_m_empty = GNC_TS_S2_M_EMPTY;
+    v->s2_iyy_full = GNC_TS_S2_IYY_FULL;
+    v->s2_iyy_empty = GNC_TS_S2_IYY_EMPTY;
+    v->s2_xcg_full = GNC_TS_S2_XCG_FULL;
+    v->s2_xcg_empty = GNC_TS_S2_XCG_EMPTY;
+    v->s2_thrust_n = GNC_TS_S2_THRUST_N;
+    v->s2_isp_s = GNC_TS_S2_ISP_S;
+    v->s2_mdot_kg_s = GNC_TS_S2_MDOT_KG_S;
+    v->s2_burn_s = GNC_TS_S2_BURN_S;
+    v->s2_x_noz_vrs_m = GNC_TS_S2_XNOZ_VRS_M;
     v->s2_nozzle_area_m2 = 0.0;
 }
 
@@ -147,10 +147,10 @@ void gnc_default_notch_config(GNCNotchConfig *notch, double sample_rate_hz)
 {
     memset(notch, 0, sizeof(*notch));
     notch->enabled = 1;
-    notch->f0_hz = GNC_EL_NOTCH_F0_HZ;
-    notch->bw_hz = GNC_EL_NOTCH_BW_HZ;
-    notch->depth_db = GNC_EL_NOTCH_DEPTH_DB;
-    notch->lpf_cutoff_hz = GNC_EL_LPF_CUTOFF_HZ;
+    notch->f0_hz = GNC_TS_NOTCH_F0_HZ;
+    notch->bw_hz = GNC_TS_NOTCH_BW_HZ;
+    notch->depth_db = GNC_TS_NOTCH_DEPTH_DB;
+    notch->lpf_cutoff_hz = GNC_TS_LPF_CUTOFF_HZ;
     notch->sample_rate_hz = sample_rate_hz;
 }
 

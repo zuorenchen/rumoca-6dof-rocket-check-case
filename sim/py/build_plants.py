@@ -24,16 +24,16 @@ model RocketPlant6DOF_Autonomous = RocketPlant6DOF(
   enable_gps = true) "25-state RocketPlant6DOF build with TVC, LN-200S IMU, and TR-2S GPS";
 """
 
-ELECTRON_ROCKET_SRC = """
+TWO_STAGE_LV_ROCKET_SRC = """
 within RocketModel.Plant;
-model RocketPlant6DOF_Electron = RocketPlant6DOF(
-  redeclare package Vehicle = RocketModel.Generated.VehicleElectron,
+model RocketPlant6DOF_TwoStageLV = RocketPlant6DOF(
+  redeclare package Vehicle = RocketModel.Generated.VehicleTwoStageLV,
   enable_tvc = true,
   enable_throttle = true,
   enable_imu = true,
   enable_gps = true,
   enable_slosh = true,
-  enable_flex = true) "42-state Electron-class LOX/RP-1 build with TVC, throttle, IMU, GPS, slosh, and flex";
+  enable_flex = true) "42-state TwoStageLV-class LOX/RP-1 build with TVC, throttle, IMU, GPS, slosh, and flex";
 """
 
 PLANTS: list[tuple[str | None, str, str]] = [
@@ -43,13 +43,13 @@ PLANTS: list[tuple[str | None, str, str]] = [
     ("RocketModel/Plant/OrbitalSpacecraft6DOF.mo", "RocketModel.Plant.OrbitalSpacecraft6DOF", "orbital"),
     ("RocketModel/Plant/RocketPyPlant6DOF.mo", "RocketModel.Plant.RocketPyPlant6DOF", "rocketpy"),
     (None, "RocketModel.Plant.RocketPlant6DOF_Autonomous", "autonomous_rocket"),
-    (None, "RocketModel.Plant.RocketPlant6DOF_Electron", "electron_rocket"),
+    (None, "RocketModel.Plant.RocketPlant6DOF_TwoStageLV", "two_stage_lv_rocket"),
     ("RocketModel/Navigation/StrapdownINS.mo", "RocketModel.Navigation.StrapdownINS", "ins"),
 ]
 
 INLINE_SOURCES: dict[str, str] = {
     "autonomous_rocket": AUTONOMOUS_ROCKET_SRC,
-    "electron_rocket": ELECTRON_ROCKET_SRC,
+    "two_stage_lv_rocket": TWO_STAGE_LV_ROCKET_SRC,
 }
 
 
