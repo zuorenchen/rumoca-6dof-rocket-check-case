@@ -25,7 +25,7 @@ from sim.py.ic_builder import (
     ned_to_eci_dcm,
 )
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 RESULTS_DIR = REPO_ROOT / "results"
 PLOTS_DIR = RESULTS_DIR / "plots"
 

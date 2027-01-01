@@ -120,6 +120,9 @@ def test_build_pages_minimal_synthetic_fixture(tmp_path: Path) -> None:
 
     build_pages.build_site(output_dir=out_dir, results_dir=results_dir, build_dir=build_dir)
     _assert_site_clean(out_dir, ["Atmos_01"])
+    html = (out_dir / "index.html").read_text(encoding="utf-8")
+    for marker in ('id="validation"', 'id="val-atmosphere"', 'id="val-lunar"', 'id="val-reentry"', 'id="examples"'):
+        assert marker in html, f"Missing section marker {marker}"
 
 
 def test_build_pages_gnc_runtime_table(tmp_path: Path) -> None:

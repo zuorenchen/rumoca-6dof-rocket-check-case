@@ -17,9 +17,23 @@ import numpy as np
 from scipy.integrate import solve_ivp
 
 from controller.staging import FlightPhase, StagingController
+from sim.py.case_config import find_case_toml, load_case_config
 from sim.py.ic_builder import FT2M, LBF2N, RE_WGS84, SLUG2KG, build_eci_ic, build_orbital_ic
 from sim.py.plant_wrapper import CPlant
 from validation.nesc.metrics import PASSIVE_CASE_IDS
+
+# Rumoca 0.11.1 leaves scalar `input Real` slots as NaN in default_p.
+ZERO_UNIFIED_INPUTS: dict[str, float] = {
+    "stage1_cmd": 0.0,
+    "stage2_cmd": 0.0,
+    "staged_cmd": 0.0,
+    "F_ctrl_bx": 0.0,
+    "F_ctrl_by": 0.0,
+    "F_ctrl_bz": 0.0,
+    "M_ctrl_bx": 0.0,
+    "M_ctrl_by": 0.0,
+    "M_ctrl_bz": 0.0,
+}
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 RESULTS_DIR = REPO_ROOT / "results"
@@ -215,64 +229,38 @@ def _write_orbital_csv(path: Path, t_arr: np.ndarray, x_arr: np.ndarray, p_list:
             ])
 
 
-def run_passive_case(case_id: str) -> dict[str, Any]:
-    if case_id == "Atmos_01":
-        plant = CPlant.from_build("sphere")
-        r0, v0, q0, w0 = build_eci_ic(0.0, 0.0, 30000.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (-0.004178073, 0.0, 0.0))
-        params: dict[str, Any] = {"CD": 0.0, "r_start": r0, "v_start": v0, "q_start": q0, "omega_start": w0}
-    elif case_id == "Atmos_02":
-        plant = CPlant.from_build("brick")
-        r0, v0, q0, w0 = build_eci_ic(0.0, 0.0, 30000.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (9.995821927, 20.0, 30.0))
-        params = {"CD": 0.0, "r_start": r0, "v_start": v0, "q_start": q0, "omega_start": w0}
-    elif case_id == "Atmos_03":
-        plant = CPlant.from_build("brick")
-        r0, v0, q0, w0 = build_eci_ic(0.0, 0.0, 30000.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (9.995821927, 20.0, 30.0))
-        params = {"CD": 0.0, "Clp": -1.0, "Cmq": -1.0, "Cnr": -1.0, "r_start": r0, "v_start": v0, "q_start": q0, "omega_start": w0}
-    elif case_id == "Atmos_04":
-        plant = CPlant.from_build("sphere")
-        r0, v0, q0, w0 = build_eci_ic(
-            0.0, 0.0, 30000.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (10.0, 20.0, 30.0),
-            spherical_earth=True, rotating_earth=False,
-        )
-        params = {
-            "CD": 0.1, "use_spherical_earth": 1.0, "earth_omega": 0.0, "gravity_j2_scale": 0.0,
-            "r_start": r0, "v_start": v0, "q_start": q0, "omega_start": w0,
-        }
-    elif case_id == "Atmos_05":
-        plant = CPlant.from_build("sphere")
-        r0, v0, q0, w0 = build_eci_ic(
-            0.0, 0.0, 30000.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (9.995821927, 20.0, 30.0),
-            spherical_earth=True, rotating_earth=True,
-        )
-        params = {
-            "CD": 0.1, "use_spherical_earth": 1.0, "gravity_j2_scale": 0.0,
-            "r_start": r0, "v_start": v0, "q_start": q0, "omega_start": w0,
-        }
-    elif case_id == "Atmos_06":
-        plant = CPlant.from_build("sphere")
-        r0, v0, q0, w0 = build_eci_ic(0.0, 0.0, 30000.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (-0.004178073, 0.0, 0.0))
-        params = {"CD": 0.1, "r_start": r0, "v_start": v0, "q_start": q0, "omega_start": w0}
-    elif case_id == "Atmos_09":
-        plant = CPlant.from_build("sphere")
-        r0, v0, q0, w0 = build_eci_ic(0.0, 0.0, 0.0, (0.0, 1000.0, -1000.0), (0.0, 0.0, 90.0), (0.0, 0.0, 0.0))
-        params = {"CD": 0.1, "r_start": r0, "v_start": v0, "q_start": q0, "omega_start": w0}
-    elif case_id in ("Atmos_07", "Atmos_08", "Atmos_10"):
-        plant = CPlant.from_build("sphere")
-        v_ned0 = (1000.0, 0.0, -1000.0) if case_id == "Atmos_10" else (0.0, 0.0, 0.0)
-        w_ecef0 = (0.0, 0.0, 0.0) if case_id == "Atmos_10" else (-0.004178073, 0.0, 0.0)
-        r0, v0, q0, w0 = build_eci_ic(0.0, 0.0, 0.0 if case_id == "Atmos_10" else 30000.0, v_ned0, (0.0, 0.0, 0.0), w_ecef0)
-        params = {"CD": 0.1, "r_start": r0, "v_start": v0, "q_start": q0, "omega_start": w0}
-        if case_id == "Atmos_07":
-            params["wind_e0_mps"] = 20.0 * FT2M
-        elif case_id == "Atmos_08":
-            params["wind_e0_mps"] = -20.0 * FT2M
-            params["wind_e_slope"] = 0.003
-    else:
-        raise ValueError(f"Unknown passive case {case_id}")
+def _filter_plant_params(plant: CPlant, params: dict[str, Any]) -> dict[str, Any]:
+    """Keep only parameter/input keys that exist in the compiled plant."""
+    out: dict[str, Any] = {}
+    for k, v in params.items():
+        try:
+            plant.p_slot(k)
+        except KeyError:
+            continue
+        out[k] = v
+    return out
 
-    t_end, dt_out = 30.0, 0.01
+
+def run_passive_case(case_id: str, plant: CPlant | None = None) -> dict[str, Any]:
+    cfg = load_case_config(find_case_toml(case_id))
+    if plant is None:
+        plant = CPlant.from_build("unified_atmos")
+    r0, v0, q0, w0 = cfg.build_initial_state()
+    params = _filter_plant_params(plant, {
+        **ZERO_UNIFIED_INPUTS,
+        **cfg.model_params,
+        "r_start": r0,
+        "v_start": v0,
+        "q_start": q0,
+        "omega_start": w0,
+    })
+
+    t_end, dt_out = cfg.t_end_s, cfg.dt_out_s
     p = plant.make_params(params)
-    x0 = np.concatenate([r0, v0, q0, w0])
+    if plant.n_state == 14:
+        x0 = np.concatenate([r0, v0, q0, w0, [float(cfg.model_params["m_start"])]])
+    else:
+        x0 = np.concatenate([r0, v0, q0, w0])
     t_eval = np.round(np.arange(0.0, t_end + 0.5 * dt_out, dt_out), 6)
     t_wall0 = time.perf_counter()
     sol = solve_ivp(
@@ -281,8 +269,8 @@ def run_passive_case(case_id: str) -> dict[str, Any]:
         x0,
         method="DOP853",
         t_eval=t_eval,
-        rtol=1e-12,
-        atol=1e-12,
+        rtol=cfg.rtol,
+        atol=cfg.atol,
     )
     solve_s = time.perf_counter() - t_wall0
     if not sol.success:
@@ -304,45 +292,36 @@ def run_passive_case(case_id: str) -> dict[str, Any]:
     }
 
 
-def run_orbital_case(spec: OrbitalCaseSpec, plant: CPlant) -> dict[str, Any]:
-    veh = VEHICLES[spec.veh]
-    r_orb, v_orb = spec.orb
-    r0, v0, q0, w0 = build_orbital_ic(
-        r_orb, v_orb, spec.att,
-        rate_mode=spec.rmode,
-        euler_order=spec.order,
-        extra_lvlh_rate_deg_s=spec.extra,
-    )
-    base_params: dict[str, Any] = {
-        "r_start": r0, "v_start": v0, "q_start": q0, "omega_start": w0,
-        "qnorm_gain": 0.0,
-        "F_ctrl_bx": 0.0, "F_ctrl_by": 0.0, "F_ctrl_bz": 0.0,
-        "M_ctrl_bx": 0.0, "M_ctrl_by": 0.0, "M_ctrl_bz": 0.0,
-        "grav_order": spec.grav,
-        "use_third_body": spec.tb,
-        "use_grav_gradient": spec.gg,
-        "atmos_mode": spec.atmos,
-        "f107": spec.f107,
-        "f107_bar": spec.f107,
-        "ap": spec.ap,
-        "CD": spec.CD,
-        **veh,
-    }
+def run_orbital_case(spec: OrbitalCaseSpec | str, plant: CPlant) -> dict[str, Any]:
+    case_id = spec if isinstance(spec, str) else spec.id
+    cfg = load_case_config(find_case_toml(case_id))
+    r0, v0, q0, w0 = cfg.build_initial_state()
+    base_params = _filter_plant_params(plant, {
+        **ZERO_UNIFIED_INPUTS,
+        **cfg.model_params,
+        "r_start": r0,
+        "v_start": v0,
+        "q_start": q0,
+        "omega_start": w0,
+    })
     p_base = plant.make_params(base_params)
-    t_end, dt_out = 28800.0, 60.0
+    t_end, dt_out = cfg.t_end_s, cfg.dt_out_s
     t_grid = np.round(np.arange(0.0, t_end + 0.5 * dt_out, dt_out), 6)
 
     t_wall0 = time.perf_counter()
     solve_s = 0.0
-    x_cur = np.concatenate([r0, v0, q0, w0])
-    if spec.pulse is None:
+    if plant.n_state == 14:
+        x_cur = np.concatenate([r0, v0, q0, w0, [float(cfg.model_params["m_start"])]])
+    else:
+        x_cur = np.concatenate([r0, v0, q0, w0])
+    if not cfg.pulses:
         segments = [(0.0, t_end, p_base)]
     else:
-        t_on, t_off, wrench = spec.pulse
+        pulse = cfg.pulses[0]
         p_on = p_base.copy()
-        for k, val in wrench.items():
+        for k, val in pulse.wrench.items():
             p_on[plant.p_slot(k)] = val
-        segments = [(0.0, t_on, p_base), (t_on, t_off, p_on), (t_off, t_end, p_base)]
+        segments = [(0.0, pulse.t_on_s, p_base), (pulse.t_on_s, pulse.t_off_s, p_on), (pulse.t_off_s, t_end, p_base)]
 
     ts_out: list[np.ndarray] = []
     xs_out: list[np.ndarray] = []
@@ -355,12 +334,12 @@ def run_orbital_case(spec: OrbitalCaseSpec, plant: CPlant) -> dict[str, Any]:
             x_cur,
             method="DOP853",
             dense_output=True,
-            rtol=1e-12,
-            atol=1e-12,
+            rtol=cfg.rtol,
+            atol=cfg.atol,
         )
         solve_s += time.perf_counter() - ts0
         if not sol.success:
-            raise RuntimeError(f"{spec.id} segment [{t0}, {t1}] failed: {sol.message}")
+            raise RuntimeError(f"{case_id} segment [{t0}, {t1}] failed: {sol.message}")
         mask = (t_grid >= t0 - 1e-9) & (t_grid < t1 - 1e-9) if t1 < t_end - 1e-9 else t_grid >= t0 - 1e-9
         if ts_out and mask.any() and t_grid[mask][0] <= ts_out[-1][-1] + 1e-9:
             mask[np.argmax(mask)] = False
@@ -373,15 +352,15 @@ def run_orbital_case(spec: OrbitalCaseSpec, plant: CPlant) -> dict[str, Any]:
 
     t_all = np.concatenate(ts_out)
     x_all = np.vstack(xs_out)
-    out_csv = RESULTS_DIR / f"{spec.id.lower()}_rumoca.csv"
+    out_csv = RESULTS_DIR / f"{case_id.lower()}_rumoca.csv"
     _write_orbital_csv(out_csv, t_all, x_all, ps_out, plant)
     total_s = time.perf_counter() - t_wall0
     print(
-        f"[ok] {spec.id}: {t_all.size} rows, solve={solve_s*1000:.1f} ms "
+        f"[ok] {case_id}: {t_all.size} rows, solve={solve_s*1000:.1f} ms "
         f"({t_end/solve_s:.0f}x RT), total={total_s*1000:.1f} ms -> {out_csv.relative_to(REPO_ROOT)}"
     )
     return {
-        "case": spec.id,
+        "case": case_id,
         "csv": out_csv,
         "sim_duration_s": t_end,
         "solve_ms": solve_s * 1000.0,
@@ -402,6 +381,7 @@ def integrate_staged_rocket(
     orbit_max_step: float = 0.25,
     stop_on_impact: bool = False,
     plant: CPlant | None = None,
+    extra_params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Integrate the 14-state two-stage rocket across staging events and optional impact detection."""
     if plant is None:
@@ -414,10 +394,12 @@ def integrate_staged_rocket(
         (0.0, 0.0, 0.0),
     )
     m0 = 314000.0
-    p_base = plant.make_params({
+    p_base = plant.make_params(_filter_plant_params(plant, {
+        **ZERO_UNIFIED_INPUTS,
+        **(extra_params or {}),
         "r_start": r0, "v_start": v0, "q_start": q0, "omega_start": w0,
         "m_start": m0, "k_jet": k_jet, "qnorm_gain": qnorm_gain, "use_smooth_aero": use_smooth_aero,
-    })
+    }))
     cmd_slots = StagingController.cmd_slots(plant)
     ctrl = StagingController(coast_duration_s=coast_s)
 
@@ -496,22 +478,34 @@ def integrate_staged_rocket(
     }
 
 
-def run_case17(k_jet: float = 0.5, out_name: str = "case17_rumoca.csv", dt_out: float = 0.01) -> dict[str, Any]:
-    t_end = 200.0
-    t_grid = np.round(np.arange(0.0, t_end + 0.5 * dt_out, dt_out), 6)
+def run_case17(
+    k_jet: float = 0.5,
+    out_name: str = "case17_rumoca.csv",
+    dt_out: float | None = None,
+    plant: CPlant | None = None,
+) -> dict[str, Any]:
+    cfg = load_case_config(find_case_toml("Atmos_17"))
+    if plant is None:
+        plant = CPlant.from_build("unified_rocket")
+    t_end = cfg.t_end_s
+    dt_step = cfg.dt_out_s if dt_out is None else dt_out
+    t_grid = np.round(np.arange(0.0, t_end + 0.5 * dt_step, dt_step), 6)
 
     t_wall0 = time.perf_counter()
     sim = integrate_staged_rocket(
-        pitch_deg=55.22,
-        coast_s=96.79,
+        pitch_deg=float(cfg.simulation_extra.get("pitch_deg", 55.22)),
+        coast_s=float(cfg.simulation_extra.get("coast_s", 96.79)),
         t_end=t_end,
         k_jet=k_jet,
-        qnorm_gain=1.0,
-        ascent_max_step=0.25,
-        orbit_max_step=0.25,
+        qnorm_gain=float(cfg.model_params.get("qnorm_gain", 1.0)),
+        use_smooth_aero=float(cfg.model_params.get("use_smooth_aero", 0.0)),
+        ascent_max_step=float(cfg.simulation_extra.get("ascent_max_step", 0.25)),
+        orbit_max_step=float(cfg.simulation_extra.get("orbit_max_step", 0.25)),
         stop_on_impact=False,
+        plant=plant,
+        extra_params=cfg.model_params,
     )
-    plant: CPlant = sim["plant"]
+    plant = sim["plant"]
     ctrl: StagingController = sim["ctrl"]
     solve_s: float = sim["solve_s"]
 
@@ -564,10 +558,13 @@ def _timing_entry(res: dict[str, Any]) -> dict[str, float]:
 
 def main() -> None:
     timings: dict[str, Any] = {}
+    atmos_plant = CPlant.from_build("unified_atmos")
+    rocket_plant = CPlant.from_build("unified_rocket")
+    orbital_plant = CPlant.from_build("unified_orbital")
     for cid in PASSIVE_CASE_IDS:
-        res = run_passive_case(cid)
+        res = run_passive_case(cid, plant=atmos_plant)
         timings[cid] = _timing_entry(res)
-    c17 = run_case17(k_jet=0.5, out_name="case17_rumoca.csv")
+    c17 = run_case17(k_jet=0.5, out_name="case17_rumoca.csv", plant=rocket_plant)
     timings["Atmos_17"] = {
         **_timing_entry(c17),
         "events": {
@@ -576,9 +573,8 @@ def main() -> None:
             "t_bo2": c17["t_bo2"],
         },
     }
-    orb_plant = CPlant.from_build("orbital")
     for spec in ORBITAL_CASES:
-        ores = run_orbital_case(spec, orb_plant)
+        ores = run_orbital_case(spec, orbital_plant)
         timings[ores["case"]] = _timing_entry(ores)
     timings_path = RESULTS_DIR / "sim_timings.json"
     timings_path.parent.mkdir(parents=True, exist_ok=True)

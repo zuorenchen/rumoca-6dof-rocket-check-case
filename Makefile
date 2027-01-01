@@ -69,8 +69,8 @@ sim: all
 	python3 -m sim.py.run_nesc
 
 ascent-orbit: all
-	python3 -m sim.py.ascent
-	python3 -m sim.py.ascent --vehicle two_stage_lv --json-out results/two_stage_lv_ascent_metrics.json
+	python3 -m examples.ascent
+	python3 -m examples.ascent --vehicle two_stage_lv --json-out results/two_stage_lv_ascent_metrics.json
 
 validate:
 	python3 -m validation.nesc
@@ -79,22 +79,22 @@ simupy-plots:
 	python3 -m validation.simupy_plots
 
 rocketpy-fetch:
-	python3 -m rocketpy_bridge.fetch_examples
+	python3 -m examples.rocketpy_bridge.fetch_examples
 
 rocketpy-validate:
-	python3 -m rocketpy_bridge.validate_examples
+	python3 -m examples.rocketpy_bridge.validate_examples
 
 rocketpy-mc:
-	python3 -m rocketpy_bridge.benchmark_monte_carlo
+	python3 -m examples.rocketpy_bridge.benchmark_monte_carlo
 
 pages:
 	python3 -m validation.pages --output-dir build/site
 
 test:
-	pytest -v
+	pytest -n auto -v
 
 benchmark:
-	python3 -m validation.benchmark
+	python3 -m examples.benchmark
 
 secret-check:
 	@if command -v gitleaks >/dev/null 2>&1; then \

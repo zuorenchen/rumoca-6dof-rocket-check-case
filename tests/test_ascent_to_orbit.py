@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import sim.py.ascent as ato
+import examples.ascent as ato
 
 
 def test_nominal_case17_continuation_reenters_earth() -> None:

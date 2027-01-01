@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from rocketpy import Flight
 
-from rocketpy_bridge._common import (
+from examples.rocketpy_bridge._common import (
     PLOTS_DIR,
     REPO_ROOT,
     RESULTS_DIR,
@@ -26,14 +26,14 @@ from rocketpy_bridge._common import (
     runtime_env_metadata,
     write_json_report,
 )
-from rocketpy_bridge.c_runner import RocketPyCRunner, run_ascent_c99
-from rocketpy_bridge.examples import (
+from examples.rocketpy_bridge.c_runner import RocketPyCRunner, run_ascent_c99
+from examples.rocketpy_bridge.examples import (
     MeasuredAscent,
     RocketPyFlightCase,
     build_all_examples,
 )
-from rocketpy_bridge.extractor import extract_rocketpy_params
-from rocketpy_bridge.rumoca_flight import RumocaAscentFlight
+from examples.rocketpy_bridge.extractor import extract_rocketpy_params
+from examples.rocketpy_bridge.rumoca_flight import RumocaAscentFlight
 from sim.py.plant_wrapper import CPlant
 
 METRICS_JSON_PATH = RESULTS_DIR / "rocketpy_metrics.json"

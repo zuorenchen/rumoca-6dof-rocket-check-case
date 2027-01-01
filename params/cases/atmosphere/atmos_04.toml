@@ -1,0 +1,55 @@
+# Declarative check-case configuration for unified RocketModel.Plant.RigidBody6DOF
+
+[meta]
+case_id = "Atmos_04"
+category = "atmosphere"
+description = "Sphere drop, round, non-rot, 1/r²"
+plant = "unified"
+output_format = "atmos"
+
+[simulation]
+t_end_s = 30.0
+dt_out_s = 0.01
+rtol = 1e-12
+atol = 1e-12
+
+[initial_conditions]
+mode = "geodetic"
+lat_deg = 0.0
+lon_deg = 0.0
+alt_ft = 30000.0
+v_ned_ft_s = [0.0, 0.0, 0.0]
+rpy_deg = [0.0, 0.0, 0.0]
+omega_b_wrt_ecef_deg_s = [10.0, 20.0, 30.0]
+spherical_earth = true
+rotating_earth = false
+
+[model]
+env_mode = 0.0
+aero_mode = 1.0
+prop_mode = 0.0
+mu_central = 398600441800000.0
+earth_omega = 0.0
+use_spherical_earth = 1.0
+gravity_j2_scale = 0.0
+wind_n0_mps = 0.0
+wind_e0_mps = 0.0
+wind_n_slope = 0.0
+wind_e_slope = 0.0
+use_grav_gradient = 0.0
+mass_kg = 14.593902937206362
+m_start = 14.593902937206362
+Ixx = 4.880944613993041
+Iyy = 4.880944613993041
+Izz = 4.880944613993041
+Ixy = 0.0
+Iyz = 0.0
+Izx = 0.0
+S_ref_m2 = 0.018241465452480003
+CD = 0.1
+b_span_m = 0.101598984
+c_bar_m = 0.203201016
+Clp = 0.0
+Cmq = 0.0
+Cnr = 0.0
+qnorm_gain = 1.0

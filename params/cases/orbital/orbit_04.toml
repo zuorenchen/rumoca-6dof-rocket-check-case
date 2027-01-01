@@ -1,0 +1,52 @@
+# Declarative check-case configuration for unified RocketModel.Plant.RigidBody6DOF
+
+[meta]
+case_id = "Orbit_04"
+category = "orbital"
+description = "Sun/Moon 3rd-body, ISS"
+plant = "unified"
+output_format = "orbital"
+vehicle = "ISS"
+
+[simulation]
+t_end_s = 28800.0
+dt_out_s = 60.0
+rtol = 1e-12
+atol = 1e-12
+
+[initial_conditions]
+mode = "orbital_lvlh"
+r_eci_m = [-4292653.41, 955168.47, 5139356.57]
+v_eci_mps = [109.649663, -7527.72649, 1484.521489]
+lvlh_euler_deg = [0.0, -11.6, 0.0]
+euler_order = "321"
+rate_mode = "zero_lvlh"
+extra_lvlh_rate_deg_s = [0.0, 0.0, 0.0]
+
+[model]
+env_mode = 1.0
+aero_mode = 0.0
+prop_mode = 0.0
+mu_central = 398600436000000.0
+grav_order = 0.0
+use_third_body = 1.0
+use_grav_gradient = 0.0
+atmos_mode = 2.0
+rho_fixed = 1.4e-12
+f107 = 128.8
+f107_bar = 128.8
+ap = 15.7
+jd_utc0 = 2454424.5
+leap_s = 32.0
+dut1 = -0.469
+CD = 0.0
+qnorm_gain = 0.0
+mass_kg = 400000.0
+m_start = 400000.0
+Ixx = 102000000.0
+Iyy = 91000000.0
+Izz = 164000000.0
+Ixy = 6960000.0
+Iyz = -590000.0
+Izx = 5480000.0
+S_ref_m2 = 1400.0

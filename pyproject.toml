@@ -14,7 +14,7 @@ line-length = 120
 target-version = "py312"
 exclude = [
     "build",
-    "notebooks",
+    "examples/*.ipynb",
     "reference",
     "results",
     "third_party",
@@ -26,7 +26,7 @@ ignore = ["E501", "E741"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/test_rocketpy_bridge.py" = ["E402"]
-"rocketpy_bridge/*" = ["E402"]
-"sim/py/ascent/plots.py" = ["E402"]
+"examples/rocketpy_bridge/*" = ["E402"]
+"examples/ascent/plots.py" = ["E402"]
 "validation/nesc/plots.py" = ["E402"]
 "validation/simupy_plots.py" = ["E402"]

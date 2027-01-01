@@ -23,9 +23,11 @@ from validation.pages.html_utils import (
 from validation.pages.sections import (
     render_ascent_to_orbit_section,
     render_case17_section,
+    render_lunar_placeholder_section,
     render_models_section,
     render_nesc_orbital_section,
     render_nesc_passive_section,
+    render_reentry_placeholder_section,
     render_rocketpy_section,
     render_runtimes_section,
     render_simupy_section,
@@ -97,26 +99,36 @@ def build_site(
     meta_parts.append(f'<a href="{_esc(repo_url)}/blob/main/docs/nesc_errata.md">NESC Errata (16)</a>')
 
     body: list[str] = [
-        "<h1>Rumoca 6-DoF Simulator — Validation &amp; Benchmarks</h1>",
+        "<h1>Rumoca 6-DoF Simulator — Validation &amp; Examples</h1>",
         f'<p class="meta">{" &middot; ".join(meta_parts)}</p>',
         (
-            '<p class="toc">'
-            '<a href="#nesc-passive">NESC Atmos 01–10</a> &middot; '
-            '<a href="#nesc-case17">NESC Case 17</a> &middot; '
-            '<a href="#nesc-orbital">NESC Orbital 02–11</a> &middot; '
-            '<a href="#simupy-plots">SimuPy-Style Plots</a> &middot; '
-            '<a href="#runtimes">Run Times &amp; Benchmarks</a> &middot; '
-            '<a href="#rocketpy">RocketPy Real Flights</a> &middot; '
-            '<a href="#ascent-to-orbit">Ascent-to-Orbit</a> &middot; '
-            '<a href="#two_stage_lv">TwoStageLV Ascent</a> &middot; '
-            '<a href="#models">Models &amp; Codegen</a>'
-            "</p>"
+            '<div class="toc">'
+            '<div class="toc-group"><strong>Validation:</strong> '
+            '<a href="#val-atmosphere">1. Atmosphere (01–10 &amp; 17)</a> &middot; '
+            '<a href="#nesc-orbital">2. Orbital (02–11)</a> &middot; '
+            '<a href="#val-lunar">3. Lunar (placeholder)</a> &middot; '
+            '<a href="#val-reentry">4. Reentry HL-20 (placeholder)</a> &middot; '
+            '<a href="#simupy-plots">5. SimuPy</a>'
+            '</div>'
+            '<div class="toc-group"><strong>Examples:</strong> '
+            '<a href="#runtimes">1. Run Time Benchmarks</a> &middot; '
+            '<a href="#rocketpy">2. RocketPy &amp; Monte Carlo</a> &middot; '
+            '<a href="#ascent-to-orbit">3. Ascent-to-Orbit</a> &middot; '
+            '<a href="#two_stage_lv">4. Two-Stage LV</a> &middot; '
+            '<a href="#models">5. Codegen</a>'
+            '</div>'
+            '</div>'
         ),
+        '<h1 id="validation" class="section-banner">Validation</h1>',
     ]
     body.extend(render_nesc_passive_section(nesc, case_link, has_plot))
     body.extend(render_case17_section(nesc, bench, simupy_set, has_plot))
     body.extend(render_nesc_orbital_section(nesc, case_link, has_plot))
+    body.extend(render_lunar_placeholder_section())
+    body.extend(render_reentry_placeholder_section())
     body.extend(render_simupy_section(case_ids, simupy_manifest))
+
+    body.append('<h1 id="examples" class="section-banner examples">Examples</h1>')
     body.extend(render_runtimes_section(nesc, bench, rpy))
     body.extend(render_rocketpy_section(rpy, rpy_mc, has_plot))
     body.extend(render_ascent_to_orbit_section(ato, has_plot))
@@ -125,7 +137,7 @@ def build_site(
 
     index_path = output_dir / "index.html"
     index_path.write_text(
-        _page_shell("Rumoca 6-DoF Simulator — Validation & Benchmarks", "style.css", "\n".join(body)),
+        _page_shell("Rumoca 6-DoF Simulator — Validation & Examples", "style.css", "\n".join(body)),
         encoding="utf-8",
     )
     return index_path
