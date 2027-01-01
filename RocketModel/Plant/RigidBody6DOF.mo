@@ -50,6 +50,13 @@ model RigidBody6DOF "Hybrid 6-DoF rigid-body plant: compile-time heavy modules +
     w := if (mode >= 1.5 and mode < 2.5) then 1.0 else 0.0;
   end indEq2;
 
+  function indEq3 "1.0 if 2.5 <= mode < 3.5 else 0.0"
+    input Real mode;
+    output Real w;
+  algorithm
+    w := if (mode >= 2.5 and mode < 3.5) then 1.0 else 0.0;
+  end indEq3;
+
   function indGe1 "1.0 if mode >= 0.5 else 0.0"
     input Real mode;
     output Real w;
@@ -119,12 +126,18 @@ model RigidBody6DOF "Hybrid 6-DoF rigid-body plant: compile-time heavy modules +
   input Real M_ctrl_bx = 0.0 "External torque body X [N*m]";
   input Real M_ctrl_by = 0.0 "External torque body Y [N*m]";
   input Real M_ctrl_bz = 0.0 "External torque body Z [N*m]";
+  input Real CL_hl20_in = 0.0 if enable_hl20_aero "HL-20 stability-axis lift coefficient";
+  input Real CD_hl20_in = 0.0 if enable_hl20_aero "HL-20 stability-axis drag coefficient";
+  input Real CY_hl20_in = 0.0 if enable_hl20_aero "HL-20 body-axis side-force coefficient";
+  input Real CR_hl20_in = 0.0 if enable_hl20_aero "HL-20 body-axis roll moment coefficient about MRC";
+  input Real CM_hl20_in = 0.0 if enable_hl20_aero "HL-20 body-axis pitch moment coefficient about MRC";
+  input Real CN_hl20_in = 0.0 if enable_hl20_aero "HL-20 body-axis yaw moment coefficient about MRC";
 
   // ---------------------------------------------------------------------------
   // Runtime subsystem selectors (lightweight toggles within compiled modules)
   // ---------------------------------------------------------------------------
   parameter Real env_mode = 0.0 "0 = Earth atmos, 1 = Earth orbital, 2 = central-body space/Lunar";
-  parameter Real aero_mode = 0.0 "0 = off, 1 = isotropic drag + damping, 2 = NESC rocket aero, 3 = HL-20 hook";
+  parameter Real aero_mode = 0.0 "0 = off, 1 = isotropic drag + damping, 2 = NESC rocket aero, 3 = HL-20";
   parameter Real prop_mode = 0.0 "0 = constant mass + full 3x3 I, 1 = variable-mass staged rocket + jet damping";
 
   // ---------------------------------------------------------------------------
@@ -173,6 +186,7 @@ model RigidBody6DOF "Hybrid 6-DoF rigid-body plant: compile-time heavy modules +
   parameter Real Cmq = 0.0 "Pitch damping derivative";
   parameter Real Cnr = 0.0 "Yaw damping derivative";
   parameter Real use_smooth_aero = 0.0 if enable_propulsion "0 = exact NESC tables, 1 = smooth C-inf surrogate";
+  parameter Real dxcg_fwd_m = 0.0 if enable_hl20_aero "CM offset forward of MRC (X_mrc - X_cg) [m]";
 
   // ---------------------------------------------------------------------------
   // Variable-mass staged rocket parameters (enable_propulsion = true)
@@ -229,7 +243,7 @@ model RigidBody6DOF "Hybrid 6-DoF rigid-body plant: compile-time heavy modules +
 protected
   // Runtime scalar weights (0.0 or 1.0)
   Real w_e0; Real w_e1; Real w_e2;
-  Real w_a1; Real w_a2;
+  Real w_a1; Real w_a2; Real w_a3;
   Real w_p0; Real w_p1;
   Real zero3[3];
 
@@ -314,6 +328,14 @@ protected
   Real M_rkt_b[3] if enable_propulsion;
   Real jet_term[3];
 
+  // Conditional HL-20 aero intermediates (enable_hl20_aero = true)
+  Real alpha_r_hl20 if enable_hl20_aero;
+  Real qS_hl20 if enable_hl20_aero;
+  Real F_hl20_b[3] if enable_hl20_aero;
+  Real M_hl20_b[3] if enable_hl20_aero;
+  Real F_hl20_sel[3];
+  Real M_hl20_sel[3];
+
 equation
   zero3 = {0.0, 0.0, 0.0};
   w_e0 = indEq0(env_mode);
@@ -321,6 +343,7 @@ equation
   w_e2 = indEq2(env_mode);
   w_a1 = indEq1(aero_mode);
   w_a2 = indEq2(aero_mode);
+  w_a3 = indEq3(aero_mode);
   w_p1 = indGe1(prop_mode);
   w_p0 = 1.0 - w_p1;
 
@@ -489,7 +512,12 @@ equation
     F_thrust_x = 0.0;
     J_diag = {Ixx, Iyy, Izz};
     jet_term = zero3;
-    dxcg_fwd = 0.0;
+    if enable_hl20_aero then
+      dxcg_fwd = dxcg_fwd_m;
+    end if;
+    if not enable_hl20_aero then
+      dxcg_fwd = 0.0;
+    end if;
     mass_inst = mass_kg;
     F_rkt_b_sel = zero3;
     M_rkt_b_sel = zero3;
@@ -501,7 +529,7 @@ equation
     -w_p0 * Izx,  -w_p0 * Iyz,  J_diag[3]
   ];
 
-  // 5) Aerodynamics (0 = off, 1 = isotropic drag + damping, 2 = rocket aero, 3 = HL-20 hook)
+  // 5) Aerodynamics (0 = off, 1 = isotropic drag + damping, 2 = rocket aero, 3 = HL-20)
   ang = Aero.aeroAnglesDeg(v_rel_b);
   alpha_deg = ang[1];
   beta_deg = ang[2];
@@ -515,8 +543,30 @@ equation
     qbar_Pa * S_ref_m2 * b_span_m * (b_span_m / (2.0 * v_eff)) * Cnr * omega_b[3]
   };
 
-  F_aero_b = w_a1 * F_iso_b + w_a2 * F_rkt_b_sel;
-  M_aero_b = w_a1 * M_damp_b + w_a2 * M_rkt_b_sel;
+  if enable_hl20_aero then
+    alpha_r_hl20 = ang[1] * Constants.deg2rad;
+    qS_hl20 = qbar_Pa * S_ref_m2;
+    F_hl20_b = {
+      qS_hl20 * (CL_hl20_in * sin(alpha_r_hl20) - CD_hl20_in * cos(alpha_r_hl20)),
+      qS_hl20 * CY_hl20_in,
+      qS_hl20 * (-CL_hl20_in * cos(alpha_r_hl20) - CD_hl20_in * sin(alpha_r_hl20))
+    };
+    // r_mrc/cm = {-dxcg_fwd_m, 0, 0}; cross(r_mrc/cm, F) = {0, dxcg_fwd_m * Fz, -dxcg_fwd_m * Fy}
+    M_hl20_b = {
+      qS_hl20 * b_span_m * CR_hl20_in,
+      qS_hl20 * c_bar_m * CM_hl20_in + dxcg_fwd_m * F_hl20_b[3],
+      qS_hl20 * b_span_m * CN_hl20_in - dxcg_fwd_m * F_hl20_b[2]
+    };
+    F_hl20_sel = F_hl20_b;
+    M_hl20_sel = M_hl20_b;
+  end if;
+  if not enable_hl20_aero then
+    F_hl20_sel = zero3;
+    M_hl20_sel = zero3;
+  end if;
+
+  F_aero_b = w_a1 * F_iso_b + w_a2 * F_rkt_b_sel + w_a3 * F_hl20_sel;
+  M_aero_b = w_a1 * M_damp_b + w_a2 * M_rkt_b_sel + w_a3 * M_hl20_sel;
   M_aero_cm_b = M_aero_b;
   F_drag_eci = C_ib * F_aero_b;
   a_drag_eci = F_drag_eci / mass_inst;

@@ -1,0 +1,14 @@
+[case]
+id = "HL20_Trim_Subsonic"
+category = "reentry"
+plant = "unified_hl20"
+description = "Subsonic 1-g constant-dynamic-pressure steady glide trim (M = 0.6, 0.8, 0.95)"
+reference = "NASA TM-107580 Appendix D"
+vehicle_toml = "params/vehicle_hl20.toml"
+env_mode = 0
+aero_mode = 3
+prop_mode = 0
+earth_omega = 0.0
+mach_points = [0.3, 0.6, 0.8, 0.95]
+alpha_deg = [18.83, 10.0, 10.0, 10.0]
+max_qdot_rad_s2 = 1e-5

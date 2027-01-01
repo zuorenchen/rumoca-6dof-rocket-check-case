@@ -21,7 +21,7 @@ pilot_eyepoint_cg_ft = [7.87, -1.35, -3.42]
 # SI equivalents (exact conversion factors: 1 ft = 0.3048 m, 1 lbf = 4.4482216152605 N, 1 slug = 14.593902937206364 kg)
 c_bar_m = 8.607552
 b_span_m = 4.233672
-S_ref_m2 = 26.61207592
+S_ref_m2 = 26.612075808
 # dxcg_fwd = X_mrc - X_cg in body +X forward [m]; CG at 55.5% is 1.5% c_bar aft of MRC (54.0%)
 dxcg_fwd_m = -0.12911328
 
