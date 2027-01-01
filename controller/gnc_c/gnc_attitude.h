@@ -9,8 +9,17 @@ extern "C" {
 
 void gnc_attitude_init(GNCAttitudeState *ctrl, const GNCControlGains *gains);
 
+void gnc_attitude_init_ex(
+    GNCAttitudeState *ctrl,
+    const GNCControlGains *gains,
+    const GNCVehicleConfig *vehicle,
+    const GNCNotchConfig *notch
+);
+
+void gnc_attitude_reset_filters(GNCAttitudeState *ctrl);
+
 void gnc_attitude_compute(
-    const GNCAttitudeState *ctrl,
+    GNCAttitudeState *ctrl,
     const double q_hat[4],
     const double omega_hat_b[3],
     const double u_thrust_eci[3],

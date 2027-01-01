@@ -11,6 +11,13 @@ Complete inheritance (`extends`), conditional composition, and package-call (`im
 flowchart TB
     subgraph BuildSpec["Build-Time Specialization (sim/py/build_plants.py)"]
         AUTO["RocketPlant6DOF_Autonomous<br/>(25 states, inline sess.loads)"]
+        ELEC["RocketPlant6DOF_Electron<br/>(42 states, inline sess.loads)"]
+    end
+
+    subgraph Gen["RocketModel.Generated (from params/*.toml)"]
+        VB["VehicleBase (partial package)"]
+        VNESC["VehicleNESC"]
+        VELEC["VehicleElectron"]
     end
 
     subgraph Plant["RocketModel.Plant"]
@@ -31,8 +38,14 @@ flowchart TB
 
     subgraph HW["RocketModel.Hardware"]
         TVC["TVCActuator<br/>+2 states"]
+        THR["ThrottleActuator<br/>+1 state"]
         IMU["IMUSensor<br/>+6 states"]
         GPS["GPSSensor<br/>+3 states"]
+    end
+
+    subgraph Dyn["RocketModel.Dynamics"]
+        SLOSH["PropellantSlosh<br/>+8 states"]
+        FLEX["FlexBody<br/>+8 states"]
     end
 
     subgraph Veh["RocketModel.Vehicle"]
@@ -59,6 +72,10 @@ flowchart TB
 
     %% Build-time specialization
     AUTO -.->|"enable_tvc/imu/gps = true"| ROCKET
+    ELEC -.->|"Vehicle=VehicleElectron,<br/>all 6 enable_* = true"| ROCKET
+    VNESC --> VB
+    VELEC --> VB
+    ROCKET -.->|"replaceable Vehicle"| VB
 
     %% Inheritance (extends)
     EA --> CORE
@@ -70,10 +87,13 @@ flowchart TB
     SPHERE --> PB
     BRICK --> PB
 
-    %% Conditional hardware composition
+    %% Conditional hardware & dynamics composition
     ROCKET -.->|"if enable_tvc"| TVC
+    ROCKET -.->|"if enable_throttle"| THR
     ROCKET -.->|"if enable_imu"| IMU
     ROCKET -.->|"if enable_gps"| GPS
+    ROCKET -.->|"if enable_slosh"| SLOSH
+    ROCKET -.->|"if enable_flex"| FLEX
 
     %% Plant -> Vehicle / Environment / Math calls
     CORE -.-> QUAT
@@ -103,7 +123,7 @@ flowchart TB
     TB -.-> EO
 ```
 
-> **Tip:** In GitHub / VS Code Markdown preview, the Mermaid diagram renders interactively. The `──►` solid arrows trace the vertical inheritance chain, while `- -►` arrows show runtime/compile-time dependencies (`TVCActuator`, `IMUSensor`, `GPSSensor`, `Vehicle`, `Environment`, `Math`).
+> **Tip:** In GitHub / VS Code Markdown preview, the Mermaid diagram renders interactively. The `──►` solid arrows trace the vertical inheritance chain, while `- -►` arrows show runtime/compile-time dependencies (`TVCActuator`, `ThrottleActuator`, `IMUSensor`, `GPSSensor`, `PropellantSlosh`, `FlexBody`, `Vehicle`, `Environment`, `Math`).
 
 ## Compiled Targets (`sim/py/build_plants.py`)
 
@@ -111,6 +131,7 @@ flowchart TB
 |---|---|---:|---:|---|
 | `rocket` | `RocketModel.Plant.RocketPlant6DOF` | 14 | 9 | NESC Case 17, open-loop ascent, 8 h `DOP853` orbit, C99 HIL, JAX RL |
 | `autonomous_rocket` | `RocketPlant6DOF(enable_tvc/imu/gps=true)` *(inline)* | 25 | 26 | Closed-loop GNC ascent (TVC + LN-200S IMU + TR-2S GPS) |
+| `electron_rocket` | `RocketPlant6DOF(Vehicle=VehicleElectron, all enable_*=true)` *(inline)* | 42 | 27 | Two-stage LOX/RP-1 Electron-class rocket with throttle, slosh, and flex |
 | `sphere` | `RocketModel.Plant.PassiveSphere6DOF` | 13 | 0 | NESC Atmos 01, 04–10 |
 | `brick` | `RocketModel.Plant.PassiveBrick6DOF` | 13 | 0 | NESC Atmos 02–03 (rotational damping) |
 | `orbital` | `RocketModel.Plant.OrbitalSpacecraft6DOF` | 13 | 6 | All 26 NESC Orbit 02–11 scenarios |
@@ -119,6 +140,8 @@ flowchart TB
 
 ## `RocketModel.Constants` Consumers
 
-Imported directly by: `Math.Quat`, `Environment.{EarthOrientation, Geodesy, GravityHarmonics, GravityJ2, ThermosphereMET, ThirdBodyEphemeris, USStandardAtmosphere1976}`, `Vehicle.{Aero, Propulsion}`, `Hardware.{IMUSensor, TVCActuator}`, `Navigation.StrapdownINS`, and `Plant.{CoreRigidBody6DOF, EarthAtmosphereBase6DOF, OrbitalSpacecraft6DOF}`.
+Imported directly by: `Math.Quat`, `Environment.{EarthOrientation, Geodesy, GravityHarmonics, GravityJ2, ThermosphereMET, ThirdBodyEphemeris, USStandardAtmosphere1976}`, `Vehicle.{Aero, Propulsion}`, `Hardware.{IMUSensor, TVCActuator}`, `Dynamics.{PropellantSlosh, FlexBody}`, `Navigation.StrapdownINS`, and `Plant.{CoreRigidBody6DOF, EarthAtmosphereBase6DOF, OrbitalSpacecraft6DOF}`.
 
-*(Not importing `Constants`: `Vehicle.{MassProperties, Table1D, BarrowmanAero}`, `Hardware.GPSSensor`, and plant subclasses that inherit `Constants` transitively.)*
+*(Not importing `Constants`: `Vehicle.{MassProperties, Table1D, BarrowmanAero}`, `Hardware.{GPSSensor, ThrottleActuator}`, and plant subclasses that inherit `Constants` transitively.)*
+
+> **Electron tuning note:** `VehicleElectron` S1 vacuum thrust is 248 kN (raised from 224 kN); see `docs/flex_slosh_plan.md` §4 for measured ascent results. Slosh/flex/throttle are off in the NESC builds (14/25 states).

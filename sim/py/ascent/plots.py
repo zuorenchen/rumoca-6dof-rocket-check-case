@@ -346,3 +346,72 @@ def make_tvc_command_plot(gnc_runs: list[dict[str, Any]], out_path: Path) -> Non
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
+
+
+def make_flex_slosh_plot(runs: list[dict[str, Any]], out_path: Path) -> None:
+    """Plot throttle/axial-g, LOX/RP-1 slosh, flexible tip deflection, and modal frequencies."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    plt.rcParams.update({"font.size": 9, "axes.grid": True, "grid.alpha": 0.3})
+
+    primary = runs[0]
+    t = primary["t_asc"]
+    fig, axes = plt.subplots(2, 2, figsize=(13, 9.0))
+
+    # (0, 0) Throttle & Axial g-load
+    ax = axes[0, 0]
+    ax.plot(t, primary["throttle_cmd"], "--", color="#64748b", lw=1.1, label="Throttle cmd")
+    ax.plot(t, primary["throttle_eff"], "-", color="#2563eb", lw=1.4, label="Throttle eff")
+    ax.set_ylabel("Throttle Fraction [-]", color="#2563eb")
+    ax.set_ylim(-0.05, 1.15)
+    ax2 = ax.twinx()
+    ax2.plot(t, primary["ax_g"], "-", color="#dc2626", lw=1.2, alpha=0.85, label=f"Axial g (peak {primary['max_ax_g']:.2f} g)")
+    ax2.axhline(4.5, color="#dc2626", ls=":", lw=0.9, alpha=0.6)
+    ax2.set_ylabel("Axial Acceleration [g]", color="#dc2626")
+    ax.set_xlabel("Time [s]")
+    ax.set_title("Throttle Bucket & 4.5 g Axial Load Limiter")
+    lines1, labels1 = ax.get_legend_handles_labels()
+    lines2, labels2 = ax2.get_legend_handles_labels()
+    ax.legend(lines1 + lines2, labels1 + labels2, loc="best", fontsize=7.5)
+
+    # (0, 1) LOX & RP-1 slosh displacement magnitude
+    ax = axes[0, 1]
+    sl_lox = np.hypot(primary["slosh_qy"][:, 0], primary["slosh_qz"][:, 0])
+    sl_rp1 = np.hypot(primary["slosh_qy"][:, 1], primary["slosh_qz"][:, 1])
+    ax.plot(t, sl_lox * 1e3, "-", color="#0284c7", lw=1.3, label=f"LOX ‖q‖ (peak {np.max(sl_lox)*1e3:.1f} mm)")
+    ax.plot(t, sl_rp1 * 1e3, "-", color="#d97706", lw=1.3, alpha=0.9, label=f"RP-1 ‖q‖ (peak {np.max(sl_rp1)*1e3:.1f} mm)")
+    ax.set_xlabel("Time [s]")
+    ax.set_ylabel("Slosh Displacement [mm]")
+    ax.set_title("LOX / RP-1 1st-Mode Slosh Displacement")
+    ax.legend(loc="best", fontsize=7.5)
+
+    # (1, 0) Nose-tip bending deflection (compare notch vs unnotched if multiple runs provided)
+    ax = axes[1, 0]
+    palette = ["#2563eb", "#dc2626", "#16a34a", "#9333ea"]
+    for i, run in enumerate(runs):
+        w_tip = np.hypot(run["flex_w_nose"][:, 0], run["flex_w_nose"][:, 1]) * 1e3
+        lbl = f"{run['nav_filter'].upper()} (notch={'on' if run['notch_enabled'] else 'off'}, peak {np.max(w_tip):.2f} mm)"
+        ax.plot(run["t_asc"], w_tip, color=palette[i % len(palette)], lw=1.2, alpha=0.9, label=lbl)
+    ax.set_xlabel("Time [s]")
+    ax.set_ylabel("Nose-Tip Deflection [mm]")
+    ax.set_title("Flexible Body Nose-Tip Deflection")
+    ax.legend(loc="best", fontsize=7.5)
+
+    # (1, 1) Mass-scheduled slosh & flex modal frequencies
+    ax = axes[1, 1]
+    ax.plot(t, primary["flex_f_hz"][:, 0], "-", color="#7c3aed", lw=1.4, label="Flex Mode 1 [Hz]")
+    ax.plot(t, primary["flex_f_hz"][:, 1], "--", color="#4f46e5", lw=1.2, label="Flex Mode 2 [Hz]")
+    ax.plot(t, primary["slosh_f_hz"][:, 0], "-", color="#0284c7", lw=1.2, label="Slosh LOX [Hz]")
+    ax.plot(t, primary["slosh_f_hz"][:, 1], ":", color="#d97706", lw=1.3, label="Slosh RP-1 [Hz]")
+    ax.set_xlabel("Time [s]")
+    ax.set_ylabel("Natural Frequency [Hz]")
+    ax.set_title("Mass- & Acceleration-Scheduled Modal Frequencies")
+    ax.legend(loc="best", fontsize=7.5)
+
+    fig.suptitle(
+        "Electron-Class LOX/RP-1 42-State Throttle, Slosh & Flexible Bending Diagnostics",
+        fontsize=12,
+        fontweight="bold",
+    )
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)

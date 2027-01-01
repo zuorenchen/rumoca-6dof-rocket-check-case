@@ -97,6 +97,61 @@ typedef struct {
 } GNCControlGains;
 
 typedef struct {
+    int    is_liquid;
+    double coast_s;
+    double min_throttle;
+    double max_axial_g;
+    double max_q_throttle;
+    double max_q_start_s;
+    double max_q_end_s;
+
+    double s1_m_full;
+    double s1_m_empty;
+    double s1_iyy_full;
+    double s1_iyy_empty;
+    double s1_xcg_full;
+    double s1_xcg_empty;
+    double s1_thrust_n;
+    double s1_isp_s;
+    double s1_mdot_kg_s;
+    double s1_burn_s;
+    double s1_x_noz_vrs_m;
+    double s1_nozzle_area_m2;
+
+    double s2_m_full;
+    double s2_m_empty;
+    double s2_iyy_full;
+    double s2_iyy_empty;
+    double s2_xcg_full;
+    double s2_xcg_empty;
+    double s2_thrust_n;
+    double s2_isp_s;
+    double s2_mdot_kg_s;
+    double s2_burn_s;
+    double s2_x_noz_vrs_m;
+    double s2_nozzle_area_m2;
+} GNCVehicleConfig;
+
+typedef struct {
+    double b0;
+    double b1;
+    double b2;
+    double a1;
+    double a2;
+    double z1;
+    double z2;
+} GNCBiquad;
+
+typedef struct {
+    int    enabled;
+    double f0_hz;
+    double bw_hz;
+    double depth_db;
+    double lpf_cutoff_hz;
+    double sample_rate_hz;
+} GNCNotchConfig;
+
+typedef struct {
     double stage1_cmd;
     double stage2_cmd;
     double staged_cmd;
@@ -104,12 +159,14 @@ typedef struct {
     int    phase;
     double u_thrust_eci[3];
     double psi_gems_rad;
+    double throttle_cmd;
 } GNCTVCCommand;
 
 typedef struct {
     GNCNavFilterKind filter_kind;
     GNCIMUSpec imu_spec;
     GNCGPSSpec gps_spec;
+    GNCVehicleConfig vehicle;
     double x[GNC_NX];
     double P[GNC_NE * GNC_NE];
     double chol[GNC_NE * GNC_NE];
@@ -137,6 +194,7 @@ typedef struct {
 
 typedef struct {
     GNCGuidanceConfig cfg;
+    GNCVehicleConfig vehicle;
     double r_target;
     double v_circ_target;
     double nominal_dt_pre_s;
@@ -147,10 +205,16 @@ typedef struct {
     double s2_hold_u_eci[3];
     int    rate_null_mode;
     double psi_gems_rad;
+    double t_go_est;
+    int    seco_cmd;
 } GNCGuidanceState;
 
 typedef struct {
     GNCControlGains gains;
+    GNCVehicleConfig vehicle;
+    GNCNotchConfig notch;
+    GNCBiquad notch_y[2];
+    GNCBiquad notch_z[2];
     double max_slew_rad_s;
     double max_gimbal_rad;
 } GNCAttitudeState;
@@ -159,6 +223,7 @@ typedef struct {
     GNCNavState      nav;
     GNCGuidanceState guidance;
     GNCAttitudeState control;
+    GNCVehicleConfig vehicle;
 
     GNCPhase phase;
     int      has_t_bo1;
@@ -169,6 +234,7 @@ typedef struct {
     double   t_bo2;
     double   m_hat;
     double   burnout_timer;
+    double   throttle_cmd;
 
     double   ctrl_period;
     double   guid_period;
@@ -184,6 +250,32 @@ typedef struct {
 static inline double gnc_clamp(double x, double lo, double hi)
 {
     return (x < lo) ? lo : ((x > hi) ? hi : x);
+}
+
+static inline double gnc_veh_cm_x_vrs_m(const GNCVehicleConfig *v, double mass_kg, int staged)
+{
+    if (staged) {
+        double f = gnc_clamp((mass_kg - v->s2_m_empty) / (v->s2_m_full - v->s2_m_empty), 0.0, 1.0);
+        return v->s2_xcg_empty + (v->s2_xcg_full - v->s2_xcg_empty) * f;
+    }
+    double f = gnc_clamp((mass_kg - v->s1_m_empty) / (v->s1_m_full - v->s1_m_empty), 0.0, 1.0);
+    return v->s1_xcg_empty + (v->s1_xcg_full - v->s1_xcg_empty) * f;
+}
+
+static inline double gnc_veh_inertia_yy_kgm2(const GNCVehicleConfig *v, double mass_kg, int staged)
+{
+    if (staged) {
+        double f = gnc_clamp((mass_kg - v->s2_m_empty) / (v->s2_m_full - v->s2_m_empty), 0.0, 1.0);
+        return v->s2_iyy_empty + (v->s2_iyy_full - v->s2_iyy_empty) * f;
+    }
+    double f = gnc_clamp((mass_kg - v->s1_m_empty) / (v->s1_m_full - v->s1_m_empty), 0.0, 1.0);
+    return v->s1_iyy_empty + (v->s1_iyy_full - v->s1_iyy_empty) * f;
+}
+
+static inline double gnc_veh_nozzle_lever_arm_m(const GNCVehicleConfig *v, double mass_kg, int staged)
+{
+    double x_noz = staged ? v->s2_x_noz_vrs_m : v->s1_x_noz_vrs_m;
+    return x_noz - gnc_veh_cm_x_vrs_m(v, mass_kg, staged);
 }
 
 static inline double gnc_cm_x_vrs_m(double mass_kg, int staged)

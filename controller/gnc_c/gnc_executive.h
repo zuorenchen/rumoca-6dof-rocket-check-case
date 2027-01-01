@@ -11,6 +11,9 @@ void gnc_default_imu_spec(GNCIMUSpec *spec);
 void gnc_default_gps_spec(GNCGPSSpec *spec);
 void gnc_default_guidance_config(GNCGuidanceConfig *cfg);
 void gnc_default_control_gains(GNCControlGains *gains);
+void gnc_default_vehicle_nesc(GNCVehicleConfig *v);
+void gnc_default_vehicle_electron(GNCVehicleConfig *v);
+void gnc_default_notch_config(GNCNotchConfig *notch, double sample_rate_hz);
 
 int gnc_init(
     GNCEngineState *st,
@@ -20,6 +23,22 @@ int gnc_init(
     const GNCGPSSpec *gps_spec,
     const GNCGuidanceConfig *guidance_cfg,
     const GNCControlGains *control_gains,
+    double dt_imu_s,
+    double ctrl_rate_hz,
+    double guid_rate_hz,
+    const double *p0_override
+);
+
+int gnc_init_ex(
+    GNCEngineState *st,
+    const double x0_imu[GNC_NX],
+    GNCNavFilterKind nav_filter,
+    const GNCIMUSpec *imu_spec,
+    const GNCGPSSpec *gps_spec,
+    const GNCGuidanceConfig *guidance_cfg,
+    const GNCControlGains *control_gains,
+    const GNCVehicleConfig *vehicle_cfg,
+    const GNCNotchConfig *notch_cfg,
     double dt_imu_s,
     double ctrl_rate_hz,
     double guid_rate_hz,
