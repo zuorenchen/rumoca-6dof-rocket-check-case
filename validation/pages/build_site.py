@@ -23,11 +23,11 @@ from validation.pages.html_utils import (
 from validation.pages.sections import (
     render_ascent_to_orbit_section,
     render_case17_section,
-    render_lunar_placeholder_section,
+    render_lunar_section,
     render_models_section,
     render_nesc_orbital_section,
     render_nesc_passive_section,
-    render_reentry_placeholder_section,
+    render_reentry_section,
     render_rocketpy_section,
     render_runtimes_section,
     render_simupy_section,
@@ -58,6 +58,8 @@ def build_site(
     rpy_raw = _load_json(results_dir / "rocketpy_metrics.json")
     rpy_mc_raw = _load_json(results_dir / "rocketpy_mc_metrics.json")
     plants_raw = _load_json(build_dir / "plants_manifest.json")
+    lunar_raw = _load_json(results_dir / "lunar" / "lunar_summary.json")
+    hl20_raw = _load_json(results_dir / "reentry" / "hl20_summary.json")
 
     nesc: dict[str, Any] | None = nesc_raw if isinstance(nesc_raw, dict) else None
     bench: dict[str, Any] | None = bench_raw if isinstance(bench_raw, dict) else None
@@ -66,6 +68,8 @@ def build_site(
     rpy: dict[str, Any] | None = rpy_raw if isinstance(rpy_raw, dict) else None
     rpy_mc: dict[str, Any] | None = rpy_mc_raw if isinstance(rpy_mc_raw, dict) else None
     plants: dict[str, Any] | None = plants_raw if isinstance(plants_raw, dict) else None
+    lunar: list[dict[str, Any]] | None = lunar_raw if isinstance(lunar_raw, list) else None
+    hl20: dict[str, Any] | None = hl20_raw if isinstance(hl20_raw, dict) else None
 
     junit = _parse_junit(results_dir / "junit.xml")
     simupy_raw = _load_json(results_dir / "plots" / "simupy_style" / "manifest.json")
@@ -106,8 +110,8 @@ def build_site(
             '<div class="toc-group"><strong>Validation:</strong> '
             '<a href="#val-atmosphere">1. Atmosphere (01–10 &amp; 17)</a> &middot; '
             '<a href="#nesc-orbital">2. Orbital (02–11)</a> &middot; '
-            '<a href="#val-lunar">3. Lunar (placeholder)</a> &middot; '
-            '<a href="#val-reentry">4. Reentry HL-20 (placeholder)</a> &middot; '
+            '<a href="#val-lunar">3. Lunar (1–9b)</a> &middot; '
+            '<a href="#val-reentry">4. Reentry HL-20</a> &middot; '
             '<a href="#simupy-plots">5. SimuPy</a>'
             '</div>'
             '<div class="toc-group"><strong>Examples:</strong> '
@@ -124,8 +128,8 @@ def build_site(
     body.extend(render_nesc_passive_section(nesc, case_link, has_plot))
     body.extend(render_case17_section(nesc, bench, simupy_set, has_plot))
     body.extend(render_nesc_orbital_section(nesc, case_link, has_plot))
-    body.extend(render_lunar_placeholder_section())
-    body.extend(render_reentry_placeholder_section())
+    body.extend(render_lunar_section(lunar, has_plot))
+    body.extend(render_reentry_section(hl20, has_plot))
     body.extend(render_simupy_section(case_ids, simupy_manifest))
 
     body.append('<h1 id="examples" class="section-banner examples">Examples</h1>')

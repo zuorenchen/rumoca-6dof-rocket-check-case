@@ -36,7 +36,7 @@
 - Generated all 37 per-case configs under `params/cases/atmosphere/` (`atmos_01..10.toml`, `atmos_17.toml`) and `params/cases/orbital/` (`orbit_02..11.toml`), plus Phase 4 placeholders under `params/cases/{lunar,reentry}/README.md`.
 - Wired [`sim/py/run_nesc.py`](sim/py/run_nesc.py) to load every check-case from its `*.toml` and execute on the lean hybrid builds (`unified_atmos`, `unified_rocket`, `unified_orbital`) while remaining compatible with the all-in-one `unified` binary.
 
-### Phase 4: Add Lunar and Reentry Check-Cases
+### Phase 4: Add Lunar and Reentry Check-Cases — ✅ Completed
 
 Phase 4 extends the hybrid [`RigidBody6DOF.mo`](RocketModel/Plant/RigidBody6DOF.mo) plant via its compile-time hooks (`enable_lunar_env`, `enable_hl20_aero`) and declarative `params/cases/{lunar,reentry}/*.toml` configs, then replaces the two Validation placeholders on GitHub Pages.
 

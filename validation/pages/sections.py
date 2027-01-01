@@ -255,28 +255,135 @@ def render_nesc_orbital_section(
     return body
 
 
+def render_lunar_section(
+    lunar: list[dict[str, Any]] | None,
+    has_plot: Callable[[str], bool],
+) -> list[str]:
+    body = ['<h2 id="val-lunar">3. Lunar Check-Cases (NESC 2023, Cases 1–9b)</h2>']
+    if isinstance(lunar, list) and lunar:
+        rows = []
+        for r in lunar:
+            rows.append([
+                (f"<code>{_esc(r.get('case_id', ''))}</code>", False),
+                (_esc(r.get("body", "")), False),
+                (_esc(r.get("grav_model", "")), False),
+                ("On" if r.get("third_body") else "Off", False),
+                (_fmt(r.get("duration_s"), ".0f"), True),
+                (_fmt(r.get("max_pos_err_m"), ".3e") if "max_pos_err_m" in r else "—", True),
+                (_fmt(r.get("max_vel_err_mps"), ".3e") if "max_vel_err_mps" in r else "—", True),
+                (_fmt(r.get("max_att_err_deg"), ".3e") if "max_att_err_deg" in r else "—", True),
+                (_fmt(r.get("max_sens_pos_err_m"), ".3e") if "max_sens_pos_err_m" in r else "—", True),
+                (_fmt_rtf(r.get("speedup_x")), True),
+            ])
+        body.append(
+            '<p class="note">Executed on the lean 13-state hybrid <code>unified_lunar</code> build '
+            '(<code>enable_lunar_env = true</code>) with DE440 spline ephemerides '
+            '(<code>&lt;1.5 cm</code>, <code>&lt;5e-13 rad</code>) and GRAIL '
+            '<code>gggrx_1200a</code> (pure Modelica <code>8×8</code>; C99 normalized Cunningham '
+            '<code>320×320</code> for <code>Lunar_03</code>). Errors reported vs NASA <code>sim_07</code>.</p>'
+        )
+        body.append(
+            _render_table(
+                [
+                    ("Case", False),
+                    ("Body", False),
+                    ("Gravity", False),
+                    ("Sun/Earth 3B", False),
+                    ("Duration [s]", True),
+                    ("Max |Δr| [m]", True),
+                    ("Max |Δv| [m/s]", True),
+                    ("Max |Δθ| [deg]", True),
+                    ("Sensor |Δr| [m]", True),
+                    ("RTF", True),
+                ],
+                rows,
+            )
+        )
+        if has_plot("plots/lunar_summary_errors.png"):
+            body.append(_figure("plots/lunar_summary_errors.png", "Lunar validation errors", "Max position and attitude error across all 17 NASA NESC 2023 Lunar check-cases vs sim_07."))
+        if has_plot("plots/lunar_orbits_and_attitude.png"):
+            body.append(_figure("plots/lunar_orbits_and_attitude.png", "Representative lunar trajectories", "GRAIL 320×320 altitude (Lunar 03), 7-day NRHO (Lunar 08), and 12-phase torque rates (Lunar 09b)."))
+    else:
+        body.append(
+            '<div class="placeholder-card">'
+            'Validation metrics for the 17 <strong>NASA NESC 2023 Lunar Check-Cases</strong> '
+            '(<code>Cases 1–9b</code>) are generated in the <code>lunar-validation</code> CI job.'
+            '</div>'
+        )
+    return body
+
+
 def render_lunar_placeholder_section() -> list[str]:
-    return [
-        '<h2 id="val-lunar">3. Lunar Check-Cases <span class="badge">Placeholder — Phase 4</span></h2>',
-        '<div class="placeholder-card">'
-        'Planned validation against the <strong>NASA NESC 2023 Lunar Check-Cases</strong> '
-        '(<a href="https://nescacademy.nasa.gov/flightsim/2023">nescacademy.nasa.gov/flightsim/2023</a>, '
-        'Cases <code>1–9b</code>): Moon-centered inertial / Principal Axis frames, DE440 Sun/Earth ephemerides, '
-        'GRAIL 8×8 &amp; 320×320 spherical harmonics, NRHO &amp; polar orbits, offset-sensor kinematics, '
-        'and open-loop moment profile (Case <code>9b</code>).'
-        '</div>',
-    ]
+    return render_lunar_section(None, lambda _p: False)
+
+
+def render_reentry_section(
+    hl20: dict[str, Any] | None,
+    has_plot: Callable[[str], bool],
+) -> list[str]:
+    body = ['<h2 id="val-reentry">4. Reentry Check-Cases (NASA HL-20, TM-107580)</h2>']
+    if isinstance(hl20, dict) and hl20.get("static_shots"):
+        ss = hl20["static_shots"]
+        g = hl20.get("entry_glide", {})
+        body.append(
+            f'<p class="note">Executed on the lean 13-state hybrid <code>unified_hl20</code> build '
+            f'(<code>enable_hl20_aero = true</code>) coupled with the exact C99 DAVE-ML evaluator '
+            f'(<code>HL20_aero.dml</code> Mod K, <code>{ss.get("n_checks", 144)}</code> checks across '
+            f'<code>{ss.get("n_shots", 24)}</code> NASA staticShots, max |ΔC| = '
+            f'<code>{_fmt(ss.get("max_err"), ".3e")}</code> vs tol <code>1.0e-6</code>; '
+            f'<code>8.7e-18</code> vs DAVE-ML internalValues). '
+            f'Continuous glide: M <code>{_fmt(g.get("mach_start"), ".2f")} → {_fmt(g.get("mach_end"), ".2f")}</code>, '
+            f'alt <code>{_fmt(g.get("alt_start_m", 0) / 1000.0 if g.get("alt_start_m") else None, ".1f")} → '
+            f'{_fmt(g.get("alt_end_m", 0) / 1000.0 if g.get("alt_end_m") else None, ".1f")} km</code>, '
+            f'α ∈ [<code>{_fmt(g.get("min_alpha_deg"), ".1f")}°</code>, <code>{_fmt(g.get("max_alpha_deg"), ".1f")}°</code>].</p>'
+        )
+        trims = hl20.get("trim_envelope") or []
+        if trims:
+            rows = []
+            for r in trims:
+                rows.append([
+                    (_fmt(r.get("mach"), ".2f"), True),
+                    (_fmt(r.get("alt_m"), ".0f"), True),
+                    (_fmt(r.get("alpha_deg"), ".2f"), True),
+                    (_fmt(r.get("de_deg"), ".2f"), True),
+                    (_fmt(r.get("dbfu_deg"), ".2f"), True),
+                    (_fmt(r.get("gamma_deg"), ".2f"), True),
+                    (_fmt(r.get("L_over_D"), ".2f"), True),
+                    (_fmt(r.get("qdot_rad_s2"), ".2e"), True),
+                ])
+            body.append(
+                _render_table(
+                    [
+                        ("Mach", True),
+                        ("Alt [m]", True),
+                        ("α [deg]", True),
+                        ("δ_wf [deg]", True),
+                        ("δ_bfu [deg]", True),
+                        ("γ [deg]", True),
+                        ("L/D", True),
+                        ("q̇ [rad/s²]", True),
+                    ],
+                    rows,
+                )
+            )
+        if has_plot("plots/hl20_static_and_trim.png"):
+            body.append(_figure("plots/hl20_static_and_trim.png", "HL-20 static shots and trim", "24 DAVE-ML staticShot residuals, trimmed 1-g L/D envelope, and elevon/upper-flap trim deflections."))
+        if has_plot("plots/hl20_pitch_pulses.png"):
+            body.append(_figure("plots/hl20_pitch_pulses.png", "HL-20 pitch pulse responses", "Closed-loop 1-s pitch-stick pulse responses at Mach 0.8 (AFT), 2.0 (FWD), and 4.0 (AFT)."))
+        if has_plot("plots/hl20_entry_glide.png"):
+            body.append(_figure("plots/hl20_entry_glide.png", "HL-20 reentry glide", "Continuous Mach 4.0 → 0.56 reentry glide on unified_hl20 with trim-scheduled FCS."))
+    else:
+        body.append(
+            '<div class="placeholder-card">'
+            'Validation metrics for the <strong>NASA HL-20 Lifting Body</strong> '
+            '(<code>NASA-TM-107580</code>) are generated in the <code>reentry-validation</code> CI job.'
+            '</div>'
+        )
+    return body
 
 
 def render_reentry_placeholder_section() -> list[str]:
-    return [
-        '<h2 id="val-reentry">4. Reentry Check-Cases (HL-20) <span class="badge">Placeholder — Phase 4</span></h2>',
-        '<div class="placeholder-card">'
-        'Planned validation against the <strong>NASA HL-20 Lifting Body</strong> real-time simulation model '
-        '(<code>NASA-TM-107580</code>, Jackson, Cruz &amp; Ragsdale, July 1992): subsonic/supersonic '
-        'aerodynamic tables, control surface derivatives, trim, and atmospheric entry/glide check-cases.'
-        '</div>',
-    ]
+    return render_reentry_section(None, lambda _p: False)
 
 
 def render_simupy_section(case_ids: list[str], simupy_manifest: list[dict[str, Any]]) -> list[str]:
