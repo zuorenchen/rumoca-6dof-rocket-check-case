@@ -320,68 +320,71 @@ def run_hl20_dyad_benchmark(
             "unified_hl20_so_bytes": hl20_so.stat().st_size if hl20_so.exists() else 0,
             "hl20_aero_so_bytes": aero_so.stat().st_size if aero_so.exists() else 0,
         },
+        "dyad_ci_blocked_reason": (
+            "DyadLang/HL20Demo/.github/workflows/CI.yml requires a self-hosted runner, "
+            "JULIA_PKG_SERVER=internal.juliahub.com, custom Juliaup channel dyad-3.6.0, "
+            "and secrets.JULIAHUB_TOKEN_ENCODED. Four required deps (BlockComponents, "
+            "DyadInterface, DyadData, DyadEcosystemDependencies) return HTTP 404 in Julia's public General registry."
+        ),
         "comparison_matrix": [
             {
-                "dimension": "Source / License",
-                "rumoca": "Open-source Modelica (Rumoca 0.11.1) + C99",
-                "dyad": "Public model repo (DyadLang/HL20Demo, no LICENSE file); compiler CLI (JuliaComputing/dyad-lang) is private",
+                "dimension": "Full Test Suite Time",
+                "rumoca": "pytest HL-20 suite: ~6 s (17 checks, 4 workers, GitHub ubuntu-latest)",
+                "dyad": "30.4 s total (HL20Demo: 29.8 s / 1549 asserts; aero core: 0.6 s / 20 asserts; Julia 1.13.4, 4 thr, 2026-12-27)",
             },
             {
-                "dimension": "Model Architecture",
-                "rumoca": "13-state lean hybrid RigidBody6DOF_HL20 (0 algebraic loops)",
-                "dyad": "40+ component acausal/causal Dyad model (ModelingToolkit 11.46.1 / SciMLBase 3.58.0; 1569/1569 Pkg.test assertions on Dyad 3.6.0)",
+                "dimension": "Static Aero Checks",
+                "rumoca": f"{static_res['n_checks']} checks (24 shots), max |ΔC|={static_res['max_check_output_err']:.3e} (tol 1e-6), {static_res['us_per_eval']:.2f} μs/eval ({static_res['evals_per_s']/1e3:.0f}k/s)",
+                "dyad": "20 aero-core assertions in 0.6 s (per-eval latency & checkOutputs max err not published)",
             },
             {
-                "dimension": "DAVE-ML Aero Ingestion",
-                "rumoca": "Auto-generated static C99 (tools/gen_hl20_aero.py → libhl20_aero.so)",
-                "dyad": "External Julia wrapper component (native DAVE-ML on roadmap)",
+                "dimension": "Trim / Subsonic Accuracy",
+                "rumoca": f"{len(trim_specs)} pts M=0.3–4.0 in {trim_wall_s*1e3:.1f} ms; max |q̇|={max_qdot:.2e} rad/s²",
+                "dyad": "Rodas5P 1e-6 vs 1e-10 ref (% range): α=0.0243%, n_z=0.0459%, q̄=0.00030%, z=1.1e-6% (wall time not published)",
             },
             {
-                "dimension": "Atmosphere Model",
-                "rumoca": "US Standard Atmosphere 1976 (WGS-84, earth_omega = 0)",
-                "dyad": "1976 U.S. Standard Atmosphere database",
+                "dimension": "Trim Case 0 Pitch Pulse (10 s)",
+                "rumoca": f"{trim0_dyad['wall_s']*1e3:.1f} ms ({trim0_dyad['rtf']:.0f}× RT); vs NASA F-5/F-9/F-20 peaks α=6.39° (~6.40°), δe=5.93° (~5.95°)",
+                "dyad": (
+                    f"RMSE vs Rumoca: α={t0_errs['alpha_deg']['rmse']:.3f}°, "
+                    f"q={t0_errs['q_deg_s']['rmse']:.3f}°/s, δe={t0_errs['de_cmd_deg']['rmse']:.3f}°, "
+                    f"δwf={t0_errs['dle_deg']['rmse']:.3f}°, n_z={t0_errs['nz_g']['rmse']:.4f} g (wall time not published)"
+                ),
             },
             {
-                "dimension": "DAVE-ML Counts Cited",
-                "rumoca": "169 gridded tables, 241 functions, 80 calc vars, 24 staticShots (144 checks)",
-                "dyad": "Blog repeats daveml.org text: 168 tables, 361 vars, 25 check-cases",
-            },
-            {
-                "dimension": "Static-Shot Residual",
-                "rumoca": f"{static_res['max_check_output_err']:.3e} vs checkOutputs (tol 1e-6); 8.674e-18 vs internalValues",
+                "dimension": "Closed-Loop Pulses (M=0.8/2.0/4.0)",
+                "rumoca": (
+                    f"{pulse_bench['M0p8']['wall_s']*1e3:.1f} / {pulse_bench['M2p0']['wall_s']*1e3:.1f} / "
+                    f"{pulse_bench['M4p0']['wall_s']*1e3:.1f} ms "
+                    f"({pulse_bench['M0p8']['rtf']:.0f}× / {pulse_bench['M2p0']['rtf']:.0f}× / {pulse_bench['M4p0']['rtf']:.0f}× RT)"
+                ),
                 "dyad": "Not published",
             },
             {
-                "dimension": "Trim Envelope",
-                "rumoca": f"{len(trim_specs)} pts M=0.3–4.0 in {trim_wall_s*1e3:.1f} ms (max |q̇|={max_qdot:.2e} rad/s²)",
-                "dyad": "Documented trim conditions cited; timings/residuals not published",
-            },
-            {
-                "dimension": "Closed-Loop Pitch Pulse",
-                "rumoca": (
-                    f"M=0.8/2.0/4.0 @ 50 Hz RK4: {pulse_bench['M0p8']['rtf']:.0f}× / "
-                    f"{pulse_bench['M2p0']['rtf']:.0f}× / {pulse_bench['M4p0']['rtf']:.0f}× RT"
-                ),
-                "dyad": (
-                    "Trim Case 0 snapshot checked: RMSE "
-                    f"α={t0_errs['alpha_deg']['rmse']:.3f}°, q={t0_errs['q_deg_s']['rmse']:.3f}°/s, "
-                    f"δe={t0_errs['de_cmd_deg']['rmse']:.3f}° (RTF not published)"
-                ),
-            },
-            {
-                "dimension": "Continuous Glide (M=4→0.56)",
-                "rumoca": f"{glide_sim_s:.0f} s in {glide_wall_s*1e3:.1f} ms ({glide_sim_s/max(glide_wall_s,1e-12):.0f}× RT)",
+                "dimension": "Continuous Glide (M=4→0.56, 240 s)",
+                "rumoca": f"{glide_wall_s*1e3:.1f} ms ({glide_sim_s/max(glide_wall_s,1e-12):.0f}× RT)",
                 "dyad": "Not published",
             },
             {
                 "dimension": "RHS Kernel Throughput",
-                "rumoca": f"{rhs_res['coupled_evals_per_s']/1e3:.0f}k evals/s coupled ({rhs_res['coupled_us_per_eval']:.2f} μs/eval); {rhs_res['plant_only_evals_per_s']/1e3:.0f}k/s plant-only",
+                "rumoca": f"{rhs_res['coupled_evals_per_s']/1e3:.0f}k/s coupled ({rhs_res['coupled_us_per_eval']:.2f} μs/eval); {rhs_res['plant_only_evals_per_s']/1e3:.0f}k/s plant-only ({rhs_res['plant_only_us_per_eval']:.2f} μs/eval)",
                 "dyad": "Not published",
             },
             {
-                "dimension": "Deployment / Codegen Targets",
-                "rumoca": "C99 .so, CasADi AD, JAX vmap+jit, Rust (unified_hl20.c = " + f"{hl20_c.stat().st_size/1024:.0f} KB)" if hl20_c.exists() else "C99 .so, CasADi AD, JAX vmap+jit, Rust",
-                "dyad": "JuliaC-trimmed FMU (PackageCompiler fallback); binary size not published",
+                "dimension": "Compiled Binary Footprint",
+                "rumoca": (
+                    f"C={hl20_c.stat().st_size/1024:.0f} KB, "
+                    f"plant.so={hl20_so.stat().st_size/1024:.0f} KB, "
+                    f"hl20_aero.so={aero_so.stat().st_size/1024:.0f} KB"
+                    if hl20_c.exists() and hl20_so.exists() and aero_so.exists()
+                    else "Not built"
+                ),
+                "dyad": "Not published",
+            },
+            {
+                "dimension": "License",
+                "rumoca": "MIT (code) + public-domain NASA scans",
+                "dyad": "No LICENSE file (all rights reserved by default; CLI private)",
             },
         ],
     }

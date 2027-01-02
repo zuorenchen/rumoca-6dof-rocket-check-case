@@ -519,15 +519,16 @@ def render_hl20_benchmark_section(
         blog_url = _esc(str(hl20_bench.get("dyad_blog_url", "")))
         demo_url = _esc(str(hl20_bench.get("dyad_demo_url", "")))
         repo_url = _esc(str(hl20_bench.get("dyad_repo_url", "https://github.com/DyadLang/HL20Demo")))
+        ci_note = _esc(str(hl20_bench.get("dyad_ci_blocked_reason", "")))
         body.append(
-            f'<p class="note">Live benchmark of the lean 13-state <code>unified_hl20</code> + C99 '
-            f'<code>libhl20_aero.so</code> pipeline compared against publicly documented facts from '
-            f'<a href="{repo_url}"><code>DyadLang/HL20Demo</code></a>, '
-            f'<a href="{blog_url}">JuliaHub&rsquo;s Dyad HL-20 blog post</a>, and '
-            f'<a href="{demo_url}">demo video</a>. Note that the HL-20 model repo is public on GitHub '
-            f'(no <code>LICENSE</code> file), while the Dyad CLI (<code>JuliaComputing/dyad-lang</code>) is private '
-            f'and no Dyad runtime, throughput, or FMU-size numbers are published (marked <em>Not published</em>). '
-            f'For the direct Trim Case 0 trajectory comparison and NASA TM-107580 Appendix F reference scans, '
+            f'<p class="note">Quantitative comparison of <code>unified_hl20</code> + C99 '
+            f'<code>libhl20_aero.so</code> (measured in CI) against published numbers from '
+            f'<a href="{repo_url}"><code>DyadLang/HL20Demo</code></a> '
+            f'(<code>docs/trim-rodas5p-validation.md</code>, Dyad 3.6.0 / Julia 1.13.4, 2026-12-27; '
+            f'no <code>LICENSE</code> file published). '
+            f'<strong>Why Dyad is not executed in this CI pipeline:</strong> '
+            f'{ci_note or "Required Dyad packages are hosted in JuliaHub’s private registry."} '
+            f'For the NASA TM-107580 Appendix F scan overlays and Trim Case 0 curves, '
             f'see <a href="#val-reentry">Section 4 (Reentry Check-Cases)</a>.</p>'
         )
         rows = [
@@ -541,9 +542,9 @@ def render_hl20_benchmark_section(
         body.append(
             _render_table(
                 [
-                    ("Dimension", False),
+                    ("Metric", False),
                     ("Rumoca (Measured in CI)", False),
-                    ("JuliaHub Dyad (Public Repo / Blog)", False),
+                    ("DyadLang/HL20Demo (Published / Snapshot)", False),
                 ],
                 rows,
             )

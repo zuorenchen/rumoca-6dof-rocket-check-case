@@ -28,7 +28,9 @@ from sim.py.ic_builder import build_eci_ic
 from sim.py.plant_wrapper import CPlant
 
 DYAD_SNAP_JSON = REPO_ROOT / "params" / "cases" / "reentry" / "dyad_trim0_pitchpulse.json"
+OVERLAY_DIR = REPO_ROOT / "validation" / "reentry" / "ref_images" / "overlays"
 DEFAULT_PLOT = REPO_ROOT / "results" / "plots" / "hl20_trim0_vs_dyad.png"
+DEFAULT_OVERLAY_PLOT = REPO_ROOT / "results" / "plots" / "hl20_appf_overlay.png"
 
 
 def _clip(x: float, lo: float, hi: float) -> float:
@@ -119,6 +121,7 @@ def _dyad_pitch_law_and_mixer_step(
 
 def run_trim0_vs_dyad(
     plot_out: Path | None = DEFAULT_PLOT,
+    overlay_out: Path | None = None,
     dt: float = 0.005,
 ) -> dict[str, Any]:
     snap = json.loads(DYAD_SNAP_JSON.read_text(encoding="utf-8"))
@@ -307,6 +310,48 @@ def run_trim0_vs_dyad(
         fig.savefig(plot_out)
         plt.close(fig)
 
+    if overlay_out is not None and (OVERLAY_DIR / "meta.json").exists():
+        meta = json.loads((OVERLAY_DIR / "meta.json").read_text(encoding="utf-8"))
+        overlay_specs = [
+            ("alpha_deg", "overlay_f05_alpha.png", "α [deg] over TM-107580 F-5 (ALPDEG)"),
+            ("q_deg_s", "overlay_f09_q.png", "q [deg/s] over TM-107580 F-9 (QDEG)"),
+            ("de_cmd_deg", "overlay_f20_decmd.png", "δ_e,cmd [deg] over TM-107580 F-20 (DECMD)"),
+            ("dle_deg", "overlay_f21_dle.png", "δ_wf,L [deg] over TM-107580 F-21 (DLE)"),
+        ]
+        overlay_out.parent.mkdir(parents=True, exist_ok=True)
+        fig, axes = plt.subplots(2, 2, figsize=(13.2, 8.2), dpi=150)
+        for ax, (key, png_name, title) in zip(axes.ravel(), overlay_specs):
+            sig, ref, lbl = channels[key]
+            m = meta[png_name]
+            extent = m["extent"]  # [x0, x1, y_bot, y_top]
+            img = plt.imread(OVERLAY_DIR / png_name)
+            ax.imshow(
+                img,
+                cmap="gray",
+                vmin=0.0,
+                vmax=1.0,
+                extent=extent,
+                aspect="auto",
+                alpha=0.55,
+                zorder=0,
+                interpolation="bilinear",
+            )
+            ax.plot(t_ref, ref, color="#f97316", lw=1.6, ls="--", label="Dyad HL20Demo", zorder=2)
+            ax.plot(ts, sig, color="#0284c7", lw=1.8, alpha=0.92, label="Rumoca unified_hl20", zorder=3)
+            ax.set_xlim(extent[0], extent[1])
+            ax.set_ylim(extent[2], extent[3])
+            ax.set_title(title, fontsize=10)
+            ax.set_xlabel("Time [s]")
+            ax.set_ylabel(lbl)
+            ax.legend(fontsize=8, loc="best", framealpha=0.85)
+        fig.suptitle(
+            "NASA TM-107580 Appendix F Scans Overlaid Behind Matplotlib Curves (Trim Case 0: 300 KEAS, 10,000 ft)",
+            fontsize=11.5,
+        )
+        fig.tight_layout()
+        fig.savefig(overlay_out)
+        plt.close(fig)
+
     return {
         "case": "Trim Case 0 (300 KEAS, 10,000 ft)",
         "source": snap["source"],
@@ -315,11 +360,12 @@ def run_trim0_vs_dyad(
         "rtf": t_end / max(wall_s, 1e-12),
         "errors": errors,
         "plot": plot_out.name if plot_out else None,
+        "overlay_plot": overlay_out.name if overlay_out else None,
     }
 
 
 if __name__ == "__main__":
-    res = run_trim0_vs_dyad()
+    res = run_trim0_vs_dyad(plot_out=DEFAULT_PLOT, overlay_out=DEFAULT_OVERLAY_PLOT)
     print(f"[trim0-dyad] wall={res['wall_s']*1e3:.1f} ms ({res['rtf']:.0f}x RT)")
     for k, e in res["errors"].items():
         print(f"  {k:12s}  RMSE={e['rmse']:.4e}  max={e['max_abs']:.4e}")

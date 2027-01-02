@@ -2,11 +2,15 @@
 
 ## NASA TM-107580 Appendix F Scanned Plot Pages (`hl20_appf_*.png`)
 
+- `hl20_appf_f04_velocities.png` — Page F-4 (2 of 20): Velocities (`IAS, QBAR, VTOTALI, MACH`)
 - `hl20_appf_f05_flow_angles.png` — Page F-5 (3 of 20): Flow & flight-path angles (`ALPDEG, BETADEG, GAMMAD, TKANG`)
+- `hl20_appf_f07_euler_angles.png` — Page F-7 (5 of 20): Euler angles (`ALT, PHID, THETAD, PSID`)
 - `hl20_appf_f09_angular_rates.png` — Page F-9 (7 of 20): Body-axis angular rates (`PDEG, QDEG, RDEG`)
 - `hl20_appf_f20_fcs_commands.png` — Page F-20 (18 of 20): FCS surface commands (`DECMD, DACMD, DRCMD, DSBCMD`)
+- `hl20_appf_f21_surface_pos.png` — Page F-21 (19 of 20): Surface positions (`DLE, DRE, DLRDEG, DLGPCT`)
+- `overlays/overlay_*.png` + `overlays/meta.json` — Deskewed, tick-calibrated subplot crops derived from `F-5`, `F-9`, `F-20`, and `F-21` for Matplotlib `imshow` background overlays.
 
-These images are scanned pages from *Real-Time Simulation Model of the HL-20 Lifting Body* (NASA TM-107580, Dec 1991 / July 1992, Trim Case 0: 300 KEAS, 10,000 ft, aft pitch stick pulse). As U.S. Government works prepared by NASA employees, they are in the public domain in the United States. They were obtained via the mirror in [`DyadLang/HL20Demo`](https://github.com/DyadLang/HL20Demo/tree/main/assets/shared/scanned_pages) (`appf_sub_237-237.png`, `appf_sub_241-241.png`, and `appf_sub_252-252.png`).
+These images are scanned pages from *Real-Time Simulation Model of the HL-20 Lifting Body* (NASA TM-107580, Dec 1991 / July 1992, Trim Case 0: 300 KEAS, 10,000 ft, aft pitch stick pulse). As U.S. Government works prepared by NASA employees, they are in the public domain in the United States. They were obtained via the mirror in [`DyadLang/HL20Demo`](https://github.com/DyadLang/HL20Demo/tree/main/assets/shared/scanned_pages) (`appf_sub_236-236.png`, `237`, `239`, `241`, `252`, and `253`).
 
 ## DyadLang/HL20Demo Numerical Snapshot (`params/cases/reentry/dyad_trim0_pitchpulse.json`)
 

@@ -368,17 +368,34 @@ def render_reentry_section(
             body.append(_figure("plots/hl20_static_and_trim.png", "HL-20 static shots and trim", "24 DAVE-ML staticShot residuals, trimmed 1-g L/D envelope, and elevon/upper-flap trim deflections."))
         if has_plot("plots/hl20_pitch_pulses.png"):
             body.append(_figure("plots/hl20_pitch_pulses.png", "HL-20 pitch pulse responses", "Closed-loop 1-s pitch-stick pulse responses at Mach 0.8 (AFT), 2.0 (FWD), and 4.0 (AFT)."))
+        if has_plot("plots/hl20_appf_overlay.png"):
+            body.append(
+                '<h3>NASA TM-107580 Appendix F Scan Overlay (Trim Case 0: 300 KEAS, 10,000 ft)</h3>'
+                '<p class="note">Deskewed, tick-calibrated crops of the original Dec 1991 NASA TM-107580 scans '
+                'rendered directly behind Matplotlib curves via <code>ax.imshow(..., extent=..., zorder=0)</code>. '
+                'Blue = Rumoca <code>unified_hl20</code>; dashed orange = <code>DyadLang/HL20Demo</code> snapshot; '
+                'gray background = 1991 NASA scan.</p>'
+            )
+            body.append(
+                _figure(
+                    "plots/hl20_appf_overlay.png",
+                    "HL-20 Appendix F scan overlay",
+                    "Trim Case 0 aft pitch stick pulse (t ∈ [1, 2] s): α over F-5, q over F-9, δ_e,cmd over F-20, and δ_wf,L over F-21.",
+                )
+            )
         appf_items = [
+            ("plots/hl20_appf_f04_velocities.png", "NASA TM-107580 Appendix F-4", "Appendix F-4: Velocities &amp; dynamic pressure (IAS, QBAR, VTOTALI, MACH)."),
             ("plots/hl20_appf_f05_flow_angles.png", "NASA TM-107580 Appendix F-5", "Appendix F-5: Flow &amp; flight-path angles (ALPDEG peak ~6.40°, BETADEG, GAMMAD, TKANG)."),
+            ("plots/hl20_appf_f07_euler_angles.png", "NASA TM-107580 Appendix F-7", "Appendix F-7: Euler angles (ALT, PHID, THETAD, PSID)."),
             ("plots/hl20_appf_f09_angular_rates.png", "NASA TM-107580 Appendix F-9", "Appendix F-9: Body-axis angular rates (QDEG peak ~1.28°/s, trough ~−0.60°/s)."),
             ("plots/hl20_appf_f20_fcs_commands.png", "NASA TM-107580 Appendix F-20", "Appendix F-20: FCS surface commands (DECMD drop ~4.0°, t=2 s spike ~5.95°, DSBCMD)."),
+            ("plots/hl20_appf_f21_surface_pos.png", "NASA TM-107580 Appendix F-21", "Appendix F-21: Surface positions (DLE, DRE, DLRDEG, DLGPCT; DLE spike ~5.55° at t=2.12 s)."),
         ]
         present_appf = [item for item in appf_items if has_plot(item[0])]
         if present_appf:
             body.append(
-                '<h3>NASA TM-107580 Appendix F Visual Reference Scans (Trim Case 0: 300 KEAS, 10,000 ft)</h3>'
-                '<p class="note">Public-domain scanned reference pages from NASA TM-107580 (Dec 1991, aft pitch stick pulse) '
-                'provided directly as visual references underneath the pitch-pulse plots (click any scan for full resolution).</p>'
+                '<h3>Full-Page NASA TM-107580 Appendix F Reference Scans</h3>'
+                '<p class="note">Public-domain scanned pages from NASA TM-107580 (Dec 1991, Trim Case 0 aft pitch stick pulse; click any scan for full resolution).</p>'
             )
             body.append('<div class="fig-grid-3">' + "".join(_figure(src, alt, cap) for src, alt, cap in present_appf) + "</div>")
         t0d = hl20.get("trim0_vs_dyad")

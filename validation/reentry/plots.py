@@ -15,9 +15,12 @@ from sim.py.hl20_trim0_dyad import run_trim0_vs_dyad
 
 REF_IMAGES_DIR = Path(__file__).resolve().parent / "ref_images"
 APPF_SCANS = (
+    ("appf_f04", "hl20_appf_f04_velocities.png"),
     ("appf_f05", "hl20_appf_f05_flow_angles.png"),
+    ("appf_f07", "hl20_appf_f07_euler_angles.png"),
     ("appf_f09", "hl20_appf_f09_angular_rates.png"),
     ("appf_f20", "hl20_appf_f20_fcs_commands.png"),
+    ("appf_f21", "hl20_appf_f21_surface_pos.png"),
 )
 
 
@@ -126,10 +129,13 @@ def generate_reentry_plots(results_dir: Path, fig_dir: Path) -> dict[str, str]:
             shutil.copy2(src, dst)
             out[key] = dst.name
 
-    # 5) Trim Case 0 aft pitch-pulse comparison vs DyadLang/HL20Demo snapshots
+    # 5) Trim Case 0 aft pitch-pulse comparison vs DyadLang/HL20Demo + NASA scan overlay
     p4 = fig_dir / "hl20_trim0_vs_dyad.png"
-    run_trim0_vs_dyad(plot_out=p4)
+    p5 = fig_dir / "hl20_appf_overlay.png"
+    run_trim0_vs_dyad(plot_out=p4, overlay_out=p5)
     out["trim0_vs_dyad"] = p4.name
+    if p5.exists():
+        out["appf_overlay"] = p5.name
     return out
 
 

@@ -88,21 +88,35 @@ def test_hl20_full_suite_pulses_and_entry_glide(tmp_path: Path):
 def test_hl20_appendix_f_ref_images_exist():
     ref_dir = REPO_ROOT / "validation" / "reentry" / "ref_images"
     for fname in (
+        "hl20_appf_f04_velocities.png",
         "hl20_appf_f05_flow_angles.png",
+        "hl20_appf_f07_euler_angles.png",
         "hl20_appf_f09_angular_rates.png",
         "hl20_appf_f20_fcs_commands.png",
+        "hl20_appf_f21_surface_pos.png",
     ):
         p = ref_dir / fname
         assert p.exists() and p.stat().st_size > 10_000
+    ov_dir = ref_dir / "overlays"
+    assert (ov_dir / "meta.json").exists()
+    for fname in (
+        "overlay_f05_alpha.png",
+        "overlay_f09_q.png",
+        "overlay_f20_decmd.png",
+        "overlay_f21_dle.png",
+    ):
+        assert (ov_dir / fname).exists()
 
 
-def test_hl20_trim0_vs_dyad_matches_snapshot():
+def test_hl20_trim0_vs_dyad_matches_snapshot(tmp_path: Path):
     from sim.py.hl20_trim0_dyad import run_trim0_vs_dyad
 
-    res = run_trim0_vs_dyad(plot_out=None)
+    ov_png = tmp_path / "hl20_appf_overlay.png"
+    res = run_trim0_vs_dyad(plot_out=None, overlay_out=ov_png)
     errs = res["errors"]
     assert errs["alpha_deg"]["rmse"] < 0.08
     assert errs["q_deg_s"]["rmse"] < 0.12
     assert errs["de_cmd_deg"]["rmse"] < 0.35
     assert errs["dle_deg"]["rmse"] < 0.35
     assert errs["nz_g"]["rmse"] < 0.02
+    assert ov_png.exists() and ov_png.stat().st_size > 20_000
