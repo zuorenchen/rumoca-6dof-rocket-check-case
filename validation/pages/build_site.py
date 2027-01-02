@@ -22,6 +22,7 @@ from validation.pages.html_utils import (
 )
 from validation.pages.example_sections import (
     render_ascent_to_orbit_section,
+    render_hl20_benchmark_section,
     render_models_section,
     render_rocketpy_section,
     render_runtimes_section,
@@ -62,6 +63,7 @@ def build_site(
     plants_raw = _load_json(build_dir / "plants_manifest.json")
     lunar_raw = _load_json(results_dir / "lunar" / "lunar_summary.json")
     hl20_raw = _load_json(results_dir / "reentry" / "hl20_summary.json")
+    hl20_bench_raw = _load_json(results_dir / "hl20_dyad_benchmark.json")
 
     nesc: dict[str, Any] | None = nesc_raw if isinstance(nesc_raw, dict) else None
     bench: dict[str, Any] | None = bench_raw if isinstance(bench_raw, dict) else None
@@ -72,6 +74,7 @@ def build_site(
     plants: dict[str, Any] | None = plants_raw if isinstance(plants_raw, dict) else None
     lunar: list[dict[str, Any]] | None = lunar_raw if isinstance(lunar_raw, list) else None
     hl20: dict[str, Any] | None = hl20_raw if isinstance(hl20_raw, dict) else None
+    hl20_bench: dict[str, Any] | None = hl20_bench_raw if isinstance(hl20_bench_raw, dict) else None
 
     junit = _parse_junit(results_dir / "junit.xml")
     simupy_raw = _load_json(results_dir / "plots" / "simupy_style" / "manifest.json")
@@ -121,7 +124,8 @@ def build_site(
             '<a href="#rocketpy">2. RocketPy &amp; Monte Carlo</a> &middot; '
             '<a href="#ascent-to-orbit">3. Ascent-to-Orbit</a> &middot; '
             '<a href="#two_stage_lv">4. Two-Stage LV</a> &middot; '
-            '<a href="#models">5. Codegen</a>'
+            '<a href="#models">5. Codegen</a> &middot; '
+            '<a href="#hl20-dyad">6. HL-20 vs Dyad</a>'
             '</div>'
             '</div>'
         ),
@@ -140,6 +144,7 @@ def build_site(
     body.extend(render_ascent_to_orbit_section(ato, has_plot))
     body.extend(render_two_stage_lv_section(el, has_plot))
     body.extend(render_models_section(plants, junit))
+    body.extend(render_hl20_benchmark_section(hl20_bench, has_plot))
 
     index_path = output_dir / "index.html"
     index_path.write_text(

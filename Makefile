@@ -2,7 +2,7 @@ CC := gcc
 CFLAGS := -O3 -std=c99 -Wall -Wextra -Ibuild/c_rocket -Icontroller -Icontroller/gnc_c
 LDFLAGS := -lm
 
-.PHONY: all params params-check fetch lunar-fetch hl20-fetch plants c_runner rocketpy_c_runner gnc_controller hl20_aero grail sim ascent-orbit validate simupy-plots lunar reentry rocketpy-fetch rocketpy-validate rocketpy-mc pages test benchmark secret-check pipeline clean
+.PHONY: all params params-check fetch lunar-fetch hl20-fetch plants c_runner rocketpy_c_runner gnc_controller hl20_aero grail sim ascent-orbit validate simupy-plots lunar reentry rocketpy-fetch rocketpy-validate rocketpy-mc pages test benchmark hl20-benchmark secret-check pipeline clean
 
 all: plants c_runner rocketpy_c_runner gnc_controller hl20_aero grail
 
@@ -122,6 +122,9 @@ test:
 benchmark:
 	python3 -m examples.benchmark
 
+hl20-benchmark: all
+	python3 -m examples.hl20_dyad_benchmark
+
 secret-check:
 	@if command -v gitleaks >/dev/null 2>&1; then \
 		gitleaks git --config .gitleaks.toml --redact --verbose . && \
@@ -140,7 +143,7 @@ secret-check:
 		echo "Secret and path hygiene check clean."; \
 	fi
 
-pipeline: fetch lunar-fetch hl20-fetch all sim ascent-orbit validate simupy-plots lunar reentry rocketpy-validate rocketpy-mc test benchmark pages
+pipeline: fetch lunar-fetch hl20-fetch all sim ascent-orbit validate simupy-plots lunar reentry rocketpy-validate rocketpy-mc test benchmark hl20-benchmark pages
 
 clean:
 	rm -rf build results/*.csv results/*.json results/junit.xml results/ci_summary.md results/plots results/lunar results/reentry

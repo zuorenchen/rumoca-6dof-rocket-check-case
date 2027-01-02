@@ -136,6 +136,9 @@ jobs:
       - name: Run HIL (C99) and ML (JAX) benchmarks
         run: python3 -m examples.benchmark --c-runs 50 --markdown-summary "$GITHUB_STEP_SUMMARY"
 
+      - name: Run HL-20 vs Dyad benchmark example
+        run: python3 -m examples.hl20_dyad_benchmark
+
       - name: Upload examples & benchmark results artifact
         if: always()
         uses: actions/upload-artifact@v4

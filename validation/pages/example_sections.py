@@ -508,3 +508,53 @@ def render_models_section(plants: dict[str, Any] | None, junit: dict[str, int] |
             f'({junit["tests"]} total).</p>'
         )
     return body
+
+
+def render_hl20_benchmark_section(
+    hl20_bench: dict[str, Any] | None,
+    has_plot: Callable[[str], bool],
+) -> list[str]:
+    body = ['<h2 id="hl20-dyad">6. HL-20 Benchmark: Rumoca vs. JuliaHub Dyad</h2>']
+    if isinstance(hl20_bench, dict) and hl20_bench.get("comparison_matrix"):
+        blog_url = _esc(str(hl20_bench.get("dyad_blog_url", "")))
+        demo_url = _esc(str(hl20_bench.get("dyad_demo_url", "")))
+        body.append(
+            f'<p class="note">Live benchmark of the lean 13-state <code>unified_hl20</code> + C99 '
+            f'<code>libhl20_aero.so</code> pipeline compared against publicly documented facts from '
+            f'<a href="{blog_url}">JuliaHub&rsquo;s Dyad HL-20 blog post</a> '
+            f'(<a href="{demo_url}">demo video</a>). JuliaHub does not publish Dyad runtime, throughput, '
+            f'FMU size, or static-shot residual numbers, so those cells are marked <em>Not published</em>.</p>'
+        )
+        rows = [
+            [
+                (f"<strong>{_esc(r['dimension'])}</strong>", False),
+                (_esc(r["rumoca"]), False),
+                (_esc(r["dyad"]), False),
+            ]
+            for r in hl20_bench["comparison_matrix"]
+        ]
+        body.append(
+            _render_table(
+                [
+                    ("Dimension", False),
+                    ("Rumoca (Measured in CI)", False),
+                    ("JuliaHub Dyad (Public Blog)", False),
+                ],
+                rows,
+            )
+        )
+        if has_plot("plots/hl20_dyad_benchmark.png"):
+            body.append(
+                _figure(
+                    "plots/hl20_dyad_benchmark.png",
+                    "Rumoca HL-20 benchmark",
+                    "Measured C99 kernel throughput, closed-loop 50 Hz RK4 real-time factors, and artifact footprint for unified_hl20 + libhl20_aero.so.",
+                )
+            )
+    else:
+        body.append(
+            '<p class="note">Run <code>make hl20-benchmark</code> to generate '
+            '<code>results/hl20_dyad_benchmark.json</code> and comparison plot.</p>'
+        )
+    return body
+
