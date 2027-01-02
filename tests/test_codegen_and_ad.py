@@ -125,7 +125,9 @@ def test_orbital_casadi_and_jax_ad() -> None:
         if k in p_names:
             p_val[p_names.index(k)] = v
 
-    u_names = list(ca_mod.INPUT_NAMES)
+    import json
+
+    u_names = [json.loads(s)["name"] if s.startswith("{") else s for s in ca_mod.INPUT_NAMES]
     f_cols = [u_names.index(k) for k in ("F_ctrl_bx", "F_ctrl_by", "F_ctrl_bz")]
     m_cols = [u_names.index(k) for k in ("M_ctrl_bx", "M_ctrl_by", "M_ctrl_bz")]
 
