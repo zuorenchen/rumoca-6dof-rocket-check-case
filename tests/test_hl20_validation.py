@@ -80,4 +80,29 @@ def test_hl20_full_suite_pulses_and_entry_glide(tmp_path: Path):
     assert -5.0 < g["min_alpha_deg"]
     assert g["max_alpha_deg"] < 20.0
     assert (tmp_path / "hl20_summary.json").exists()
-    assert json.loads((tmp_path / "hl20_summary.json").read_text())["static_shots"]["n_shots"] == 24
+    data = json.loads((tmp_path / "hl20_summary.json").read_text())
+    assert data["static_shots"]["n_shots"] == 24
+    assert "trim0_vs_dyad" in data
+
+
+def test_hl20_appendix_f_ref_images_exist():
+    ref_dir = REPO_ROOT / "validation" / "reentry" / "ref_images"
+    for fname in (
+        "hl20_appf_f05_flow_angles.png",
+        "hl20_appf_f09_angular_rates.png",
+        "hl20_appf_f20_fcs_commands.png",
+    ):
+        p = ref_dir / fname
+        assert p.exists() and p.stat().st_size > 10_000
+
+
+def test_hl20_trim0_vs_dyad_matches_snapshot():
+    from sim.py.hl20_trim0_dyad import run_trim0_vs_dyad
+
+    res = run_trim0_vs_dyad(plot_out=None)
+    errs = res["errors"]
+    assert errs["alpha_deg"]["rmse"] < 0.08
+    assert errs["q_deg_s"]["rmse"] < 0.12
+    assert errs["de_cmd_deg"]["rmse"] < 0.35
+    assert errs["dle_deg"]["rmse"] < 0.35
+    assert errs["nz_g"]["rmse"] < 0.02

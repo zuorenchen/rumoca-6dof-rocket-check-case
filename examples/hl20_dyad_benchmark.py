@@ -30,6 +30,7 @@ from controller.hl20_fcs import HL20FlightControlSystem
 from sim.py.case_config import find_case_toml, load_case_config
 from sim.py.hl20_aero import HL20AeroModel, load_hl20_params
 from sim.py.hl20_trim import make_hl20_plant_params, solve_hl20_trim
+from sim.py.hl20_trim0_dyad import run_trim0_vs_dyad
 from sim.py.plant_wrapper import CPlant
 from sim.py.run_hl20 import _simulate_rk4, run_static_shots
 
@@ -287,6 +288,10 @@ def run_hl20_dyad_benchmark(
     glide_wall_s = time.perf_counter() - t0
     glide_sim_s = float(glide_hist["t"][-1])
 
+    # 6) Trim Case 0 aft pitch-pulse cross-simulator check vs DyadLang/HL20Demo
+    trim0_dyad = run_trim0_vs_dyad(plot_out=None)
+    t0_errs = trim0_dyad["errors"]
+
     hl20_c = BUILD_DIR / "c_unified_hl20" / "RocketModel_Plant_RigidBody6DOF_HL20_ode.c"
     hl20_so = BUILD_DIR / "libunified_hl20_plant.so"
     aero_so = BUILD_DIR / "libhl20_aero.so"
@@ -303,6 +308,7 @@ def run_hl20_dyad_benchmark(
         },
         "rhs": rhs_res,
         "pitch_pulses": pulse_bench,
+        "trim0_vs_dyad": trim0_dyad,
         "entry_glide": {
             "sim_s": glide_sim_s,
             "wall_s": glide_wall_s,
@@ -352,8 +358,15 @@ def run_hl20_dyad_benchmark(
             },
             {
                 "dimension": "Closed-Loop Pitch Pulse",
-                "rumoca": f"M=0.8/2.0/4.0 @ 50 Hz RK4: {pulse_bench['M0p8']['rtf']:.0f}× / {pulse_bench['M2p0']['rtf']:.0f}× / {pulse_bench['M4p0']['rtf']:.0f}× RT",
-                "dyad": "Trim K0 Appendix F pulse shown in demo video; RTF not published",
+                "rumoca": (
+                    f"M=0.8/2.0/4.0 @ 50 Hz RK4: {pulse_bench['M0p8']['rtf']:.0f}× / "
+                    f"{pulse_bench['M2p0']['rtf']:.0f}× / {pulse_bench['M4p0']['rtf']:.0f}× RT"
+                ),
+                "dyad": (
+                    "Trim Case 0 snapshot checked: RMSE "
+                    f"α={t0_errs['alpha_deg']['rmse']:.3f}°, q={t0_errs['q_deg_s']['rmse']:.3f}°/s, "
+                    f"δe={t0_errs['de_cmd_deg']['rmse']:.3f}° (RTF not published)"
+                ),
             },
             {
                 "dimension": "Continuous Glide (M=4→0.56)",

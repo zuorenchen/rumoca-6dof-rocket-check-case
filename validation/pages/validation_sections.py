@@ -368,6 +368,64 @@ def render_reentry_section(
             body.append(_figure("plots/hl20_static_and_trim.png", "HL-20 static shots and trim", "24 DAVE-ML staticShot residuals, trimmed 1-g L/D envelope, and elevon/upper-flap trim deflections."))
         if has_plot("plots/hl20_pitch_pulses.png"):
             body.append(_figure("plots/hl20_pitch_pulses.png", "HL-20 pitch pulse responses", "Closed-loop 1-s pitch-stick pulse responses at Mach 0.8 (AFT), 2.0 (FWD), and 4.0 (AFT)."))
+        appf_items = [
+            ("plots/hl20_appf_f05_flow_angles.png", "NASA TM-107580 Appendix F-5", "Appendix F-5: Flow &amp; flight-path angles (ALPDEG peak ~6.40°, BETADEG, GAMMAD, TKANG)."),
+            ("plots/hl20_appf_f09_angular_rates.png", "NASA TM-107580 Appendix F-9", "Appendix F-9: Body-axis angular rates (QDEG peak ~1.28°/s, trough ~−0.60°/s)."),
+            ("plots/hl20_appf_f20_fcs_commands.png", "NASA TM-107580 Appendix F-20", "Appendix F-20: FCS surface commands (DECMD drop ~4.0°, t=2 s spike ~5.95°, DSBCMD)."),
+        ]
+        present_appf = [item for item in appf_items if has_plot(item[0])]
+        if present_appf:
+            body.append(
+                '<h3>NASA TM-107580 Appendix F Visual Reference Scans (Trim Case 0: 300 KEAS, 10,000 ft)</h3>'
+                '<p class="note">Public-domain scanned reference pages from NASA TM-107580 (Dec 1991, aft pitch stick pulse) '
+                'provided directly as visual references underneath the pitch-pulse plots (click any scan for full resolution).</p>'
+            )
+            body.append('<div class="fig-grid-3">' + "".join(_figure(src, alt, cap) for src, alt, cap in present_appf) + "</div>")
+        t0d = hl20.get("trim0_vs_dyad")
+        if isinstance(t0d, dict) and t0d.get("errors"):
+            errs = t0d["errors"]
+            body.append(
+                '<h3>Trim Case 0 Cross-Simulator Check: Rumoca vs. DyadLang/HL20Demo</h3>'
+                '<p class="note">Closed-loop 10 s aft pitch stick pulse (<code>t ∈ [1, 2] s</code>, '
+                '<code>300 KEAS, 10,000 ft</code>) running TM-107580 Sec. 4.1 <code>PitchControl</code> + '
+                '<code>SpeedControl</code> + <code>HL20Mixer</code> on Rumoca <code>unified_hl20</code> vs. the '
+                'checked-in <code>TestHL20FullSystem_pitchpulse_sig0..4.ref</code> snapshots from '
+                '<a href="https://github.com/DyadLang/HL20Demo"><code>DyadLang/HL20Demo</code></a> '
+                '(no <code>LICENSE</code> file published on <code>DyadLang/HL20Demo</code> or '
+                '<code>DyadLang/DyadDemos</code> — all rights reserved by default; excluded from MIT). '
+                'Note: Rumoca&rsquo;s peak α (<code>6.39°</code>), q (<code>+1.30/−0.62°/s</code>), and '
+                'δ<sub>e,cmd</sub> spike at <code>t=2 s</code> (<code>5.93°</code>) also align closely with '
+                'the scanned 1991 NASA TM-107580 F-5/F-9/F-20 pages above.</p>'
+            )
+            chan_labels = [
+                ("alpha_deg", "α [deg]", ".4f"),
+                ("q_deg_s", "q [deg/s]", ".4f"),
+                ("de_cmd_deg", "δ_e,cmd [deg]", ".4f"),
+                ("dle_deg", "δ_wf,L [deg]", ".4f"),
+                ("nz_g", "n_z [g]", ".4f"),
+            ]
+            d_rows = [
+                [
+                    (lbl, False),
+                    (_fmt(errs.get(key, {}).get("rmse"), fmt), True),
+                    (_fmt(errs.get(key, {}).get("max_abs"), fmt), True),
+                ]
+                for key, lbl, fmt in chan_labels
+            ]
+            body.append(
+                _render_table(
+                    [("Signal", False), ("RMSE vs. Dyad", True), ("Max |Δ| vs. Dyad", True)],
+                    d_rows,
+                )
+            )
+            if has_plot("plots/hl20_trim0_vs_dyad.png"):
+                body.append(
+                    _figure(
+                        "plots/hl20_trim0_vs_dyad.png",
+                        "HL-20 Trim Case 0 vs DyadLang/HL20Demo",
+                        "Direct 5-channel comparison of Rumoca unified_hl20 against DyadLang/HL20Demo TestHL20FullSystem_pitchpulse snapshots (t ∈ [0, 10] s).",
+                    )
+                )
         if has_plot("plots/hl20_entry_glide.png"):
             body.append(_figure("plots/hl20_entry_glide.png", "HL-20 reentry glide", "Continuous Mach 4.0 → 0.56 reentry glide on unified_hl20 with trim-scheduled FCS."))
     else:

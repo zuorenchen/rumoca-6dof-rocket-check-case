@@ -526,7 +526,9 @@ def render_hl20_benchmark_section(
             f'<a href="{blog_url}">JuliaHub&rsquo;s Dyad HL-20 blog post</a>, and '
             f'<a href="{demo_url}">demo video</a>. Note that the HL-20 model repo is public on GitHub '
             f'(no <code>LICENSE</code> file), while the Dyad CLI (<code>JuliaComputing/dyad-lang</code>) is private '
-            f'and no Dyad runtime, throughput, or FMU-size numbers are published (marked <em>Not published</em>).</p>'
+            f'and no Dyad runtime, throughput, or FMU-size numbers are published (marked <em>Not published</em>). '
+            f'For the direct Trim Case 0 trajectory comparison and NASA TM-107580 Appendix F reference scans, '
+            f'see <a href="#val-reentry">Section 4 (Reentry Check-Cases)</a>.</p>'
         )
         rows = [
             [
@@ -541,7 +543,7 @@ def render_hl20_benchmark_section(
                 [
                     ("Dimension", False),
                     ("Rumoca (Measured in CI)", False),
-                    ("JuliaHub Dyad (Public Blog)", False),
+                    ("JuliaHub Dyad (Public Repo / Blog)", False),
                 ],
                 rows,
             )

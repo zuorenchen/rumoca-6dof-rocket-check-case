@@ -20,6 +20,7 @@ from controller.hl20_fcs import HL20FlightControlSystem
 from sim.py.case_config import find_case_toml, load_case_config
 from sim.py.hl20_aero import HL20AeroModel, load_hl20_params
 from sim.py.hl20_trim import make_hl20_plant_params, solve_hl20_trim
+from sim.py.hl20_trim0_dyad import run_trim0_vs_dyad
 from sim.py.plant_wrapper import CPlant
 
 DEFAULT_OUT_DIR = REPO_ROOT / "results" / "reentry"
@@ -288,10 +289,14 @@ def run_all_hl20(out_dir: Path | None = None) -> dict[str, Any]:
     )
     np.savez(target / "hl20_entry_glide.npz", **glide_hist)
 
+    # 5) Trim Case 0 pitch-pulse cross-check against DyadLang/HL20Demo snapshots
+    trim0_dyad = run_trim0_vs_dyad(plot_out=None)
+
     summary = {
         "static_shots": static_res,
         "trim_envelope": trim_rows,
         "pitch_pulses": pulse_results,
+        "trim0_vs_dyad": trim0_dyad,
         "entry_glide": {
             "t_end_s": float(glide_hist["t"][-1]),
             "mach_start": float(glide_hist["mach"][0]),

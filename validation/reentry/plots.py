@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+
+from sim.py.hl20_trim0_dyad import run_trim0_vs_dyad
+
+REF_IMAGES_DIR = Path(__file__).resolve().parent / "ref_images"
+APPF_SCANS = (
+    ("appf_f05", "hl20_appf_f05_flow_angles.png"),
+    ("appf_f09", "hl20_appf_f09_angular_rates.png"),
+    ("appf_f20", "hl20_appf_f20_fcs_commands.png"),
+)
 
 
 def generate_reentry_plots(results_dir: Path, fig_dir: Path) -> dict[str, str]:
@@ -107,6 +117,19 @@ def generate_reentry_plots(results_dir: Path, fig_dir: Path) -> dict[str, str]:
     fig.savefig(p3)
     plt.close(fig)
     out["glide"] = p3.name
+
+    # 4) Public-domain NASA TM-107580 Appendix F visual reference scans (no digitization)
+    for key, fname in APPF_SCANS:
+        src = REF_IMAGES_DIR / fname
+        if src.exists():
+            dst = fig_dir / fname
+            shutil.copy2(src, dst)
+            out[key] = dst.name
+
+    # 5) Trim Case 0 aft pitch-pulse comparison vs DyadLang/HL20Demo snapshots
+    p4 = fig_dir / "hl20_trim0_vs_dyad.png"
+    run_trim0_vs_dyad(plot_out=p4)
+    out["trim0_vs_dyad"] = p4.name
     return out
 
 

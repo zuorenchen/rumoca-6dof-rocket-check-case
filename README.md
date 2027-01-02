@@ -184,6 +184,8 @@ Third-party files remain subject to their original licenses:
 - [`third_party/cmsis_dsp/`](third_party/cmsis_dsp/NOTICE.md) — ARM CMSIS-DSP `f64` matrix subset (Apache-2.0, [`LICENSE`](third_party/cmsis_dsp/LICENSE)).
 - [`third_party/quaternion/`](third_party/quaternion/NOTICE.md) — MartinWeigel/Quaternion (ISC, [`LICENSE-ISC.txt`](third_party/quaternion/LICENSE-ISC.txt)).
 - [`third_party/simupy_flight/`](third_party/simupy_flight/NOTICE.md) — NASA `nesc_testcase_helper.py` (NOSA-1.3, [`LICENSE`](third_party/simupy_flight/LICENSE)).
+- [`validation/reentry/ref_images/`](validation/reentry/ref_images/NOTICE.md) — NASA TM-107580 Appendix F scanned plot pages (`F-5`, `F-9`, `F-20`, Dec 1991; U.S. Government public domain), mirrored from [`DyadLang/HL20Demo`](https://github.com/DyadLang/HL20Demo).
+- [`params/cases/reentry/dyad_trim0_pitchpulse.json`](validation/reentry/ref_images/NOTICE.md) — numerical reference trajectory from [`DyadLang/HL20Demo`](https://github.com/DyadLang/HL20Demo) (`test/snapshots/TestHL20FullSystem_pitchpulse_sig0..4.ref`). **No `LICENSE` file is published** on `DyadLang/HL20Demo` or `DyadLang/DyadDemos` (default copyright / all rights reserved; Dyad CLI `JuliaComputing/dyad-lang` is private); excluded from this repository's MIT License.
 
 ---
 

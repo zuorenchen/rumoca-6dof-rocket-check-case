@@ -107,6 +107,16 @@ table.gallery { width: 100%; table-layout: fixed; }
 table.gallery th:first-child, table.gallery td:first-child { width: 18%; white-space: normal; }
 table.gallery td { vertical-align: middle; }
 table.gallery img { width: 100%; }
+.fig-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0.6em 0 1.2em;
+}
+.fig-grid-3 figure { margin: 0; }
+@media (max-width: 900px) {
+  .fig-grid-3 { grid-template-columns: 1fr; }
+}
 """
 
 
