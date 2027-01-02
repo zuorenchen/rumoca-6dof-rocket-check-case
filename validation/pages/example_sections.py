@@ -518,12 +518,15 @@ def render_hl20_benchmark_section(
     if isinstance(hl20_bench, dict) and hl20_bench.get("comparison_matrix"):
         blog_url = _esc(str(hl20_bench.get("dyad_blog_url", "")))
         demo_url = _esc(str(hl20_bench.get("dyad_demo_url", "")))
+        repo_url = _esc(str(hl20_bench.get("dyad_repo_url", "https://github.com/DyadLang/HL20Demo")))
         body.append(
             f'<p class="note">Live benchmark of the lean 13-state <code>unified_hl20</code> + C99 '
             f'<code>libhl20_aero.so</code> pipeline compared against publicly documented facts from '
-            f'<a href="{blog_url}">JuliaHub&rsquo;s Dyad HL-20 blog post</a> '
-            f'(<a href="{demo_url}">demo video</a>). JuliaHub does not publish Dyad runtime, throughput, '
-            f'FMU size, or static-shot residual numbers, so those cells are marked <em>Not published</em>.</p>'
+            f'<a href="{repo_url}"><code>DyadLang/HL20Demo</code></a>, '
+            f'<a href="{blog_url}">JuliaHub&rsquo;s Dyad HL-20 blog post</a>, and '
+            f'<a href="{demo_url}">demo video</a>. Note that the HL-20 model repo is public on GitHub '
+            f'(no <code>LICENSE</code> file), while the Dyad CLI (<code>JuliaComputing/dyad-lang</code>) is private '
+            f'and no Dyad runtime, throughput, or FMU-size numbers are published (marked <em>Not published</em>).</p>'
         )
         rows = [
             [

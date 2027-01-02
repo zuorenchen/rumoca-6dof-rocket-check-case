@@ -39,6 +39,7 @@ DEFAULT_JSON = RESULTS_DIR / "hl20_dyad_benchmark.json"
 DEFAULT_PLOT = RESULTS_DIR / "plots" / "hl20_dyad_benchmark.png"
 DYAD_BLOG_URL = "https://juliahub.com/blog/how-the-dyad-agent-builds-a-validated-hl-20-model"
 DYAD_DEMO_URL = "https://www.youtube.com/watch?v=73Li6X9fikg"
+DYAD_REPO_URL = "https://github.com/DyadLang/HL20Demo"
 
 
 def _bench_static_shots(aero: HL20AeroModel, n_reps: int = 200) -> dict[str, Any]:
@@ -293,6 +294,7 @@ def run_hl20_dyad_benchmark(
     payload: dict[str, Any] = {
         "dyad_blog_url": DYAD_BLOG_URL,
         "dyad_demo_url": DYAD_DEMO_URL,
+        "dyad_repo_url": DYAD_REPO_URL,
         "static_shots": static_res,
         "trim": {
             "n_points": len(trim_specs),
@@ -316,12 +318,12 @@ def run_hl20_dyad_benchmark(
             {
                 "dimension": "Source / License",
                 "rumoca": "Open-source Modelica (Rumoca 0.11.1) + C99",
-                "dyad": "Dyad + Julia/SciML (proprietary studio, free tier)",
+                "dyad": "Public model repo (DyadLang/HL20Demo, no LICENSE file); compiler CLI (JuliaComputing/dyad-lang) is private",
             },
             {
                 "dimension": "Model Architecture",
                 "rumoca": "13-state lean hybrid RigidBody6DOF_HL20 (0 algebraic loops)",
-                "dyad": "40+ component acausal/causal Dyad model",
+                "dyad": "40+ component acausal/causal Dyad model (ModelingToolkit 11.46.1 / SciMLBase 3.58.0; 1569/1569 Pkg.test assertions on Dyad 3.6.0)",
             },
             {
                 "dimension": "DAVE-ML Aero Ingestion",
