@@ -36,7 +36,12 @@ class CaseConfig:
     model_params: dict[str, Any]
     pulses: list[PulseSpec] = field(default_factory=list)
     simulation_extra: dict[str, Any] = field(default_factory=dict)
+    meta_extra: dict[str, Any] = field(default_factory=dict)
     path: Path | None = None
+
+    @property
+    def has_initial_state(self) -> bool:
+        return self.ic.get("mode") in {"geodetic", "orbital_lvlh", "inertial"}
 
     def build_initial_state(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         mode = self.ic["mode"]
@@ -84,19 +89,23 @@ def load_case_config(path: Path) -> CaseConfig:
         for p in data.get("pulses", [])
     ]
     sim_extra = {k: v for k, v in sim.items() if k not in {"t_end_s", "dt_out_s", "rtol", "atol"}}
+    meta_extra = {
+        k: v for k, v in meta.items() if k not in {"case_id", "category", "description", "output_format"}
+    }
     return CaseConfig(
         case_id=str(meta["case_id"]),
         category=str(meta["category"]),
         description=str(meta.get("description", "")),
-        output_format=str(meta["output_format"]),
-        t_end_s=float(sim["t_end_s"]),
-        dt_out_s=float(sim["dt_out_s"]),
+        output_format=str(meta.get("output_format", meta["category"])),
+        t_end_s=float(sim.get("t_end_s", 0.0)),
+        dt_out_s=float(sim.get("dt_out_s", 0.0)),
         rtol=float(sim.get("rtol", 1e-12)),
         atol=float(sim.get("atol", 1e-12)),
-        ic=dict(data["initial_conditions"]),
-        model_params=dict(data["model"]),
+        ic=dict(data.get("initial_conditions", {})),
+        model_params=dict(data.get("model", {})),
         pulses=pulses,
         simulation_extra=sim_extra,
+        meta_extra=meta_extra,
         path=path,
     )
 
@@ -112,9 +121,9 @@ def find_case_toml(case_id: str, cases_dir: Path = CASES_DIR) -> Path:
 
 def load_all_case_configs(
     cases_dir: Path = CASES_DIR,
-    categories: tuple[str, ...] = ("atmosphere", "orbital"),
+    categories: tuple[str, ...] = ("atmosphere", "orbital", "lunar", "reentry"),
 ) -> dict[str, CaseConfig]:
-    """Load NESC 2015 check-case TOMLs under `params/cases/<category>/` keyed by `case_id`."""
+    """Load all check-case TOMLs under `params/cases/<category>/` keyed by `case_id`."""
     configs: dict[str, CaseConfig] = {}
     for cat in categories:
         cat_dir = cases_dir / cat

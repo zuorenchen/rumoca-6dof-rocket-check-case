@@ -9,7 +9,6 @@ import json
 import math
 import sys
 import time
-import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +20,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from sim.py.case_config import load_case_config
+from sim.py.ic_builder import quat_err_deg, quat_to_dcm
 from sim.py.plant_wrapper import CPlant
 
 LUNAR_TOML_DIR = REPO_ROOT / "params" / "cases" / "lunar"
@@ -123,24 +124,6 @@ class Grail320Handle:
         return self._g_buf.copy()
 
 
-def _quat_to_dcm(q: np.ndarray) -> np.ndarray:
-    w, x, y, z = float(q[0]), float(q[1]), float(q[2]), float(q[3])
-    return np.array(
-        [
-            [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
-            [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
-            [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)],
-        ],
-        dtype=np.float64,
-    )
-
-
-def _quat_err_deg(q1: np.ndarray, q2: np.ndarray) -> float:
-    dot = abs(float(np.dot(q1 / np.linalg.norm(q1), q2 / np.linalg.norm(q2))))
-    dot = min(1.0, max(-1.0, dot))
-    return math.degrees(2.0 * math.acos(dot))
-
-
 def _load_ref_csv(scn_dir: str, prefix: str, sim: str = "sim_07") -> dict[str, np.ndarray] | None:
     p = REF_DATA_ROOT / scn_dir / f"{prefix}_{sim}.csv"
     if not p.exists():
@@ -166,63 +149,31 @@ def run_lunar_case(
     grail320: Grail320Handle | None = None,
     out_dir: Path | None = None,
 ) -> dict[str, Any]:
-    cfg = tomllib.loads(toml_path.read_text(encoding="utf-8"))
-    meta = cfg["case"]
-    tm = cfg["time"]
-    env = cfg["environment"]
-    veh = cfg["vehicle"]
-    ic = cfg["initial_state"]
+    cfg = load_case_config(toml_path)
+    meta = cfg.meta_extra
+    sim = cfg.simulation_extra
+    mp = cfg.model_params
 
-    case_id = str(meta["id"])
-    dur = float(tm["duration_s"])
-    dt_out = float(tm["dt_out_s"])
-    utc0 = float(tm["j2000_utc0_s"])
-    grav_order = int(env["grav_order"])
+    case_id = cfg.case_id
+    dur = cfg.t_end_s
+    dt_out = cfg.dt_out_s
+    utc0 = float(sim["j2000_utc0_s"])
+    grav_order = int(mp["lunar_grav_order"])
     use_320 = grav_order == 320
-    has_mp = bool(veh["has_moment_profile"])
-    mu_c = float(env["mu_central"])
-    r_sens_b = np.asarray(veh["r_sensor_b"], dtype=np.float64)
+    has_mp = bool(sim.get("has_moment_profile", False))
+    mu_c = float(mp["mu_central"])
+    r_sens_b = np.asarray(mp["r_sensor_b"], dtype=np.float64)
 
     # For 320x320, unified_lunar computes point-mass (lunar_grav_order=0) and we inject
     # the exact 320x320 delta in g_ext_mi_{x,y,z}.
     p_vec = plant.make_params(
         {
-            "env_mode": 2.0,
-            "aero_mode": 0.0,
-            "prop_mode": 0.0,
-            "qnorm_gain": 0.0,
-            "mu_central": mu_c,
+            **mp,
             "lunar_grav_order": 0.0 if use_320 else float(grav_order),
-            "lunar_use_third_body": float(env["use_third_body"]),
-            "use_grav_gradient": 0.0,
-            "mass_kg": float(veh["mass_kg"]),
-            "Ixx": float(veh["Ixx"]),
-            "Iyy": float(veh["Iyy"]),
-            "Izz": float(veh["Izz"]),
-            "Ixy": float(veh["Ixy"]),
-            "Iyz": float(veh["Iyz"]),
-            "Izx": float(veh["Izx"]),
             "r_sensor_b": r_sens_b,
-            "F_ctrl_bx": 0.0,
-            "F_ctrl_by": 0.0,
-            "F_ctrl_bz": 0.0,
-            "M_ctrl_bx": 0.0,
-            "M_ctrl_by": 0.0,
-            "M_ctrl_bz": 0.0,
             "q_mp0": 1.0,
-            "q_mp1": 0.0,
-            "q_mp2": 0.0,
-            "q_mp3": 0.0,
-            "r_sun_mi_x": 0.0,
-            "r_sun_mi_y": 0.0,
-            "r_sun_mi_z": 0.0,
-            "r_earth_mi_x": 0.0,
-            "r_earth_mi_y": 0.0,
-            "r_earth_mi_z": 0.0,
-            "g_ext_mi_x": 0.0,
-            "g_ext_mi_y": 0.0,
-            "g_ext_mi_z": 0.0,
-        }
+        },
+        ignore_unknown=True,
     )
 
     s_qmp = plant.p_slot("q_mp0")
@@ -243,7 +194,7 @@ def run_lunar_case(
         p_vec[s_rsun : s_rsun + 3] = r_sun
         p_vec[s_rear : s_rear + 3] = r_ear
         if use_320:
-            M_mp = _quat_to_dcm(q_mp)
+            M_mp = quat_to_dcm(q_mp)
             r_mi = x[:3]
             r_pam = M_mp @ r_mi
             g_pam_320 = grail320.accel_pam(320, r_pam)
@@ -256,14 +207,7 @@ def run_lunar_case(
         plant.rhs_into_ptr(t, x, p_ptr, dx_ptr)
         return dx_buf.copy()
 
-    x0 = np.concatenate(
-        [
-            np.asarray(ic["r_start"], dtype=np.float64),
-            np.asarray(ic["v_start"], dtype=np.float64),
-            np.asarray(ic["q_start"], dtype=np.float64),
-            np.asarray(ic["omega_start"], dtype=np.float64),
-        ]
-    )
+    x0 = np.concatenate(cfg.build_initial_state())
     t_eval_all = np.arange(0.0, dur + 0.5 * dt_out, dt_out)
     t0_wall = time.perf_counter()
 
@@ -324,15 +268,15 @@ def run_lunar_case(
     v_sens = np.zeros_like(v_mi)
     if np.any(r_sens_b != 0.0):
         for i in range(len(t_eval_all)):
-            C_ib = _quat_to_dcm(q_mi[i])
+            C_ib = quat_to_dcm(q_mi[i])
             r_sens[i] = r_mi[i] + C_ib @ r_sens_b
             v_sens[i] = v_mi[i] + C_ib @ np.cross(w_rad[i], r_sens_b)
 
     metrics: dict[str, Any] = {
         "case_id": case_id,
         "body": meta["body"],
-        "grav_model": env["grav_model"],
-        "third_body": bool(env["use_third_body"]),
+        "grav_model": meta["grav_model"],
+        "third_body": bool(mp["lunar_use_third_body"]),
         "duration_s": dur,
         "wall_s": wall_s,
         "speedup_x": dur / max(wall_s, 1e-9),
@@ -344,7 +288,7 @@ def run_lunar_case(
     if ref is not None and len(ref["t"]) == len(t_eval_all):
         dr = np.linalg.norm(r_mi - ref["r_mi"], axis=1)
         dv = np.linalg.norm(v_mi - ref["v_mi"], axis=1)
-        dq = np.array([_quat_err_deg(q_mi[i], ref["q_mi"][i]) for i in range(len(t_eval_all))])
+        dq = np.array([quat_err_deg(q_mi[i], ref["q_mi"][i]) for i in range(len(t_eval_all))])
         dw = np.max(np.abs(w_deg - ref["w_deg_s"]), axis=1)
         metrics["max_pos_err_m"] = float(np.max(dr))
         metrics["max_vel_err_mps"] = float(np.max(dv))

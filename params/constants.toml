@@ -30,6 +30,16 @@ leap_s_nesc_orb = 32.0         # TAI - UTC at 2007-11-20 [s]
 dut1_nesc_orb = -0.469         # UT1 - UTC at 2007-11-20 [s]
 rho_fixed_orb6a_kg_m3 = 1.4e-12
 
+[lunar]
+# NESC-RP-23-01853 Vol. 1 Table E (DE440), GRAIL gggrx_1200a, and IAU 2015 sphere
+mu_moon_de440_m3_s2 = 4902.8001184575496e9
+mu_moon_grail_m3_s2 = 4902.8001224453001e9
+mu_earth_de440_m3_s2 = 3.9860043550702266e14
+mu_sun_de440_m3_s2 = 1.3271244004127942e20
+r_moon_iau_m = 1737400.0
+r_moon_grail_m = 1738000.0
+tai_minus_utc_s = 37.0
+
 [standard_gravity]
 # NESC SIM 04/05 propulsion (twostage_prop.dml truncates to 9.8066)
 g0_prop_m_s2 = 9.80665

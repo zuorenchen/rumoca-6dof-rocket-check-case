@@ -39,6 +39,8 @@ __all__ = [
     "lla_to_ecef",
     "lvlh_to_eci_dcm",
     "ned_to_eci_dcm",
+    "quat_err_deg",
+    "quat_to_dcm",
 ]
 
 
@@ -104,6 +106,25 @@ def dcm_to_quat(C: np.ndarray) -> np.ndarray:
         q = np.array([(C[1, 0] - C[0, 1]) / s, (C[0, 2] + C[2, 0]) / s, (C[1, 2] + C[2, 1]) / s, 0.25 * s])
     q /= np.linalg.norm(q)
     return q
+
+
+def quat_to_dcm(q: np.ndarray) -> np.ndarray:
+    """Return 3x3 DCM from scalar-first unit quaternion [w, x, y, z]."""
+    w, x, y, z = (float(v) for v in q)
+    return np.array(
+        [
+            [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
+            [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
+            [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)],
+        ],
+        dtype=np.float64,
+    )
+
+
+def quat_err_deg(q1: np.ndarray, q2: np.ndarray) -> float:
+    """Geodesic angle [deg] between two scalar-first quaternions (double-cover invariant)."""
+    dot = abs(float(np.dot(q1 / np.linalg.norm(q1), q2 / np.linalg.norm(q2))))
+    return math.degrees(2.0 * math.acos(min(1.0, max(-1.0, dot))))
 
 
 def build_eci_ic(

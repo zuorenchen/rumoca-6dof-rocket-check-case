@@ -1,30 +1,43 @@
-[case]
-id = "Lunar_07"
+# Declarative check-case configuration for unified RocketModel.Plant.RigidBody6DOF
+
+[meta]
+case_id = "Lunar_07"
 category = "lunar"
+description = "NESC 2023 lunar grail_8 + 3B (apollo_lm)"
+plant = "unified_lunar"
+output_format = "lunar"
+body = "apollo_lm"
 scn_dir = "scn_7"
 file_prefix = "Lunar_07"
-plant = "unified_lunar"
-body = "apollo_lm"
+grav_model = "grail_8"
 reference = "NESC-RP-23-01853 Vol. 1 (Lunar_07)"
 
-[time]
+[simulation]
+t_end_s = 100800.0
+dt_out_s = 60.0
+rtol = 1e-12
+atol = 1e-12
 j2000_utc0_s = 822854523.51
 tai_minus_utc_s = 37.0
 dut1_s = 0.0
-duration_s = 100800.0
-dt_out_s = 60.0
+has_moment_profile = false
 
-[environment]
-env_mode = 2
-aero_mode = 0
-prop_mode = 0
-grav_model = "grail_8"
-grav_order = 8
+[initial_conditions]
+mode = "inertial"
+r_eci_m = [1830456.5271366499, -711552.31509965996, -304763.78580653103]
+v_eci_mps = [457.74860864039903, 335.64615351602799, 1965.6506408711]
+q_ib = [0.75767155126750474, -0.19442217977920598, -0.62090741935078908, -0.051066750483445944]
+omega_b_rad_s = [0, -0.0001319468914507713, 0]
+
+[model]
+env_mode = 2.0
+aero_mode = 0.0
+prop_mode = 0.0
+qnorm_gain = 0.0
+lunar_grav_order = 8.0
+lunar_use_third_body = 1.0
 mu_central = 4.9028001224452998e+12
-use_third_body = 1
-use_grav_gradient = 0
-
-[vehicle]
+use_grav_gradient = 0.0
 mass_kg = 16642.0
 Ixx = 36502.7
 Iyy = 38372.4
@@ -33,10 +46,3 @@ Ixy = -27.1
 Iyz = 1152.4
 Izx = 233.2
 r_sensor_b = [0.0, 0.0, 0.0]
-has_moment_profile = false
-
-[initial_state]
-r_start = [1830456.5271366499, -711552.31509965996, -304763.78580653103]
-v_start = [457.74860864039903, 335.64615351602799, 1965.6506408711]
-q_start = [0.75767155126750474, -0.19442217977920598, -0.62090741935078908, -0.051066750483445944]
-omega_start = [0, -0.0001319468914507713, 0]

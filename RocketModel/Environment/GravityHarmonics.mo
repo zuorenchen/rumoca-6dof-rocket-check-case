@@ -117,10 +117,13 @@ package GravityHarmonics "GEM-T1 4x4/8x8 spherical harmonic gravitation (Cunning
     g_ecef := {scale * ax, scale * ay, scale * az};
   end accelECEF4x4;
 
-  function accelECEF8x8 "GEM-T1 8x8 gravitational acceleration in ECEF via Cunningham recursion [m/s^2]"
-    input Real r_ecef[3];
+  function cunningham8x8 "8x8 spherical harmonic gravitation in body-fixed frame via Cunningham recursion [m/s^2]"
+    input Real r_bf[3];
+    input Real R_ref;
     input Real mu_val;
-    output Real g_ecef[3];
+    input Real C_arr[9, 9];
+    input Real S_arr[9, 9];
+    output Real g_bf[3];
   protected
     Real x; Real y; Real z;
     Real r2; Real d_r; Real rho; Real xr; Real yr; Real zr;
@@ -131,16 +134,16 @@ package GravityHarmonics "GEM-T1 4x4/8x8 spherical harmonic gravitation (Cunning
     Real cnm; Real snm;
     Real scale;
   algorithm
-    x := r_ecef[1]; y := r_ecef[2]; z := r_ecef[3];
+    x := r_bf[1]; y := r_bf[2]; z := r_bf[3];
     r2 := x * x + y * y + z * z;
-    d_r := Constants.re / r2;
-    rho := Constants.re * d_r;
+    d_r := R_ref / r2;
+    rho := R_ref * d_r;
     xr := x * d_r;
     yr := y * d_r;
     zr := z * d_r;
     V := fill(0.0, 10, 10);
     W := fill(0.0, 10, 10);
-    V[1, 1] := Constants.re / sqrt(r2);
+    V[1, 1] := R_ref / sqrt(r2);
     W[1, 1] := 0.0;
     V[2, 1] := zr * V[1, 1];
     for n in 2:9 loop
@@ -168,14 +171,14 @@ package GravityHarmonics "GEM-T1 4x4/8x8 spherical harmonic gravitation (Cunning
     ax := 0.0; ay := 0.0; az := 0.0;
     for n in 0:8 loop
       nf := n;
-      cnm := C_un[n + 1, 1];
+      cnm := C_arr[n + 1, 1];
       ax := ax - cnm * V[n + 2, 2];
       ay := ay - cnm * W[n + 2, 2];
       az := az - (nf + 1.0) * cnm * V[n + 2, 1];
       for m in 1:n loop
         mf := m;
-        cnm := C_un[n + 1, m + 1];
-        snm := S_un[n + 1, m + 1];
+        cnm := C_arr[n + 1, m + 1];
+        snm := S_arr[n + 1, m + 1];
         fac := (nf - mf + 2.0) * (nf - mf + 1.0);
         ax := ax + 0.5 * (-cnm * V[n + 2, m + 2] - snm * W[n + 2, m + 2]
           + fac * (cnm * V[n + 2, m] + snm * W[n + 2, m]));
@@ -184,8 +187,16 @@ package GravityHarmonics "GEM-T1 4x4/8x8 spherical harmonic gravitation (Cunning
         az := az + (nf - mf + 1.0) * (-cnm * V[n + 2, m + 1] - snm * W[n + 2, m + 1]);
       end for;
     end for;
-    scale := mu_val / (Constants.re * Constants.re);
-    g_ecef := {scale * ax, scale * ay, scale * az};
+    scale := mu_val / (R_ref * R_ref);
+    g_bf := {scale * ax, scale * ay, scale * az};
+  end cunningham8x8;
+
+  function accelECEF8x8 "GEM-T1 8x8 gravitational acceleration in ECEF via Cunningham recursion [m/s^2]"
+    input Real r_ecef[3];
+    input Real mu_val;
+    output Real g_ecef[3];
+  algorithm
+    g_ecef := cunningham8x8(r_ecef, Constants.re, mu_val, C_un, S_un);
   end accelECEF8x8;
 
   function accelHarmonicsECI "Select 4x4 or 8x8 harmonics rotated from ECEF to J2000 ECI"

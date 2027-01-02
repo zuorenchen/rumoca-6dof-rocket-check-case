@@ -108,3 +108,7 @@ def generate_reentry_plots(results_dir: Path, fig_dir: Path) -> dict[str, str]:
     plt.close(fig)
     out["glide"] = p3.name
     return out
+
+
+if __name__ == "__main__":
+    generate_reentry_plots(Path("results/reentry"), Path("results/plots"))

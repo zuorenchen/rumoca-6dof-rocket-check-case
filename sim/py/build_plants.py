@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import dataclass
 from pathlib import Path
 
 import rumoca
@@ -17,6 +18,20 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 MODELICA_ROOT = REPO_ROOT
 BUILD_DIR = REPO_ROOT / "build"
 MANIFEST_PATH = BUILD_DIR / "plants_manifest.json"
+
+
+@dataclass(frozen=True)
+class PlantSpec:
+    short: str
+    qname: str
+    n_states: int
+    rel_mo: str | None = None
+    inline_src: str | None = None
+
+    @property
+    def c_prefix(self) -> str:
+        return self.qname.replace(".", "_")
+
 
 UNIFIED_ATMOS_SRC = """
 within RocketModel.Plant;
@@ -80,32 +95,23 @@ model RocketPlant6DOF_TwoStageLV = RocketPlant6DOF(
   enable_flex = true) "42-state TwoStageLV-class LOX/RP-1 build with TVC, throttle, IMU, GPS, slosh, and flex";
 """
 
-PLANTS: list[tuple[str | None, str, str]] = [
-    ("RocketModel/Plant/RigidBody6DOF.mo", "RocketModel.Plant.RigidBody6DOF", "unified"),
-    (None, "RocketModel.Plant.RigidBody6DOF_Atmos", "unified_atmos"),
-    (None, "RocketModel.Plant.RigidBody6DOF_Rocket", "unified_rocket"),
-    (None, "RocketModel.Plant.RigidBody6DOF_Orbital", "unified_orbital"),
-    (None, "RocketModel.Plant.RigidBody6DOF_HL20", "unified_hl20"),
-    (None, "RocketModel.Plant.RigidBody6DOF_Lunar", "unified_lunar"),
-    ("RocketModel/Plant/RocketPlant6DOF.mo", "RocketModel.Plant.RocketPlant6DOF", "rocket"),
-    ("RocketModel/Plant/PassiveSphere6DOF.mo", "RocketModel.Plant.PassiveSphere6DOF", "sphere"),
-    ("RocketModel/Plant/PassiveBrick6DOF.mo", "RocketModel.Plant.PassiveBrick6DOF", "brick"),
-    ("RocketModel/Plant/OrbitalSpacecraft6DOF.mo", "RocketModel.Plant.OrbitalSpacecraft6DOF", "orbital"),
-    ("RocketModel/Plant/RocketPyPlant6DOF.mo", "RocketModel.Plant.RocketPyPlant6DOF", "rocketpy"),
-    (None, "RocketModel.Plant.RocketPlant6DOF_Autonomous", "autonomous_rocket"),
-    (None, "RocketModel.Plant.RocketPlant6DOF_TwoStageLV", "two_stage_lv_rocket"),
-    ("RocketModel/Navigation/StrapdownINS.mo", "RocketModel.Navigation.StrapdownINS", "ins"),
-]
+# Single-source plant registry imported by plant_wrapper.py and test_codegen_and_ad.py.
+PLANT_SPECS: tuple[PlantSpec, ...] = (
+    PlantSpec("unified", "RocketModel.Plant.RigidBody6DOF", 14, rel_mo="RocketModel/Plant/RigidBody6DOF.mo"),
+    PlantSpec("unified_atmos", "RocketModel.Plant.RigidBody6DOF_Atmos", 13, inline_src=UNIFIED_ATMOS_SRC),
+    PlantSpec("unified_rocket", "RocketModel.Plant.RigidBody6DOF_Rocket", 14, inline_src=UNIFIED_ROCKET_SRC),
+    PlantSpec("unified_orbital", "RocketModel.Plant.RigidBody6DOF_Orbital", 13, inline_src=UNIFIED_ORBITAL_SRC),
+    PlantSpec("unified_hl20", "RocketModel.Plant.RigidBody6DOF_HL20", 13, inline_src=UNIFIED_HL20_SRC),
+    PlantSpec("unified_lunar", "RocketModel.Plant.RigidBody6DOF_Lunar", 13, inline_src=UNIFIED_LUNAR_SRC),
+    PlantSpec("rocket", "RocketModel.Plant.RocketPlant6DOF", 14, rel_mo="RocketModel/Plant/RocketPlant6DOF.mo"),
+    PlantSpec("rocketpy", "RocketModel.Plant.RocketPyPlant6DOF", 13, rel_mo="RocketModel/Plant/RocketPyPlant6DOF.mo"),
+    PlantSpec("autonomous_rocket", "RocketModel.Plant.RocketPlant6DOF_Autonomous", 25, inline_src=AUTONOMOUS_ROCKET_SRC),
+    PlantSpec("two_stage_lv_rocket", "RocketModel.Plant.RocketPlant6DOF_TwoStageLV", 42, inline_src=TWO_STAGE_LV_ROCKET_SRC),
+    PlantSpec("ins", "RocketModel.Navigation.StrapdownINS", 16, rel_mo="RocketModel/Navigation/StrapdownINS.mo"),
+)
 
-INLINE_SOURCES: dict[str, str] = {
-    "unified_atmos": UNIFIED_ATMOS_SRC,
-    "unified_rocket": UNIFIED_ROCKET_SRC,
-    "unified_orbital": UNIFIED_ORBITAL_SRC,
-    "unified_hl20": UNIFIED_HL20_SRC,
-    "unified_lunar": UNIFIED_LUNAR_SRC,
-    "autonomous_rocket": AUTONOMOUS_ROCKET_SRC,
-    "two_stage_lv_rocket": TWO_STAGE_LV_ROCKET_SRC,
-}
+PLANT_SPECS_BY_SHORT: dict[str, PlantSpec] = {s.short: s for s in PLANT_SPECS}
+PLANT_PREFIXES: dict[str, str] = {s.short: s.c_prefix for s in PLANT_SPECS}
 
 
 def _parse_plant_dims(c_hdr: Path, jax_path: Path) -> dict[str, int]:
@@ -127,21 +133,21 @@ def _parse_plant_dims(c_hdr: Path, jax_path: Path) -> dict[str, int]:
     }
 
 
-def _compile_one_plant(spec: tuple[str | None, str, str]) -> tuple[str, dict[str, object], list[str]]:
-    rel_mo, qname, short = spec
-    short_name = qname.split(".")[-1]
-    logs = [f"[rumoca] Compiling {qname}"]
+def _compile_one_plant(spec: PlantSpec) -> tuple[str, dict[str, object], list[str]]:
+    short_name = spec.qname.split(".")[-1]
+    logs = [f"[rumoca] Compiling {spec.qname}"]
     # Fresh Session per model avoids duplicate top-level Constants.mo caching in Rumoca 0.11.1.
     sess = rumoca.Session(roots=[str(MODELICA_ROOT)])
-    if rel_mo is not None:
-        model = sess.load(str(MODELICA_ROOT / rel_mo), model=qname)
+    if spec.rel_mo is not None:
+        model = sess.load(str(MODELICA_ROOT / spec.rel_mo), model=spec.qname)
     else:
-        model = sess.loads(INLINE_SOURCES[short], model=qname)
+        assert spec.inline_src is not None
+        model = sess.loads(spec.inline_src, model=spec.qname)
     st = model.structure()
     logs.append(f"         structure: {st}")
     assert st.is_balanced and st.is_matched and st.n_algebraic_loops == 0
 
-    c_dir = BUILD_DIR / f"c_{short}"
+    c_dir = BUILD_DIR / f"c_{spec.short}"
     c_dir.mkdir(parents=True, exist_ok=True)
     c_res = model.codegen("c-ode")
     c_files = []
@@ -169,7 +175,7 @@ def _compile_one_plant(spec: tuple[str | None, str, str]) -> tuple[str, dict[str
             jax_path = out_path
         logs.append(f"         wrote {out_path.relative_to(REPO_ROOT)}")
 
-    so_path = BUILD_DIR / f"lib{short}_plant.so"
+    so_path = BUILD_DIR / f"lib{spec.short}_plant.so"
     cmd = ["gcc", "-O3", "-fPIC", "-shared", "-I", str(c_dir), *[str(p) for p in c_files], "-lm", "-o", str(so_path)]
     subprocess.run(cmd, check=True)
     logs.append(f"         built {so_path.relative_to(REPO_ROOT)}")
@@ -177,15 +183,15 @@ def _compile_one_plant(spec: tuple[str | None, str, str]) -> tuple[str, dict[str
     assert c_hdr is not None and jax_path is not None
     dims = _parse_plant_dims(c_hdr, jax_path)
     entry: dict[str, object] = {
-        "qname": qname,
-        "short": short,
+        "qname": spec.qname,
+        "short": spec.short,
         **dims,
         "balanced": bool(st.is_balanced),
         "matched": bool(st.is_matched),
         "n_algebraic_loops": int(st.n_algebraic_loops),
         "targets": ["c-ode", "casadi-ode", "jax-ode", "rust-fixed-ode"],
     }
-    return short, entry, logs
+    return spec.short, entry, logs
 
 
 def _load_manifest() -> dict[str, dict[str, object]]:
@@ -196,7 +202,7 @@ def _load_manifest() -> dict[str, dict[str, object]]:
 
 
 def _write_manifest(entries_by_short: dict[str, dict[str, object]]) -> None:
-    ordered = [entries_by_short[short] for _, _, short in PLANTS if short in entries_by_short]
+    ordered = [entries_by_short[s.short] for s in PLANT_SPECS if s.short in entries_by_short]
     payload = {
         "rumoca_version": importlib.metadata.version("rumoca"),
         "plants": ordered,
@@ -205,31 +211,10 @@ def _write_manifest(entries_by_short: dict[str, dict[str, object]]) -> None:
     print(f"         wrote {MANIFEST_PATH.relative_to(REPO_ROOT)}")
 
 
-def _build_aux_c_libs() -> None:
-    hl20_c = REPO_ROOT / "sim" / "c" / "hl20_aero.c"
-    if hl20_c.exists():
-        out_so = BUILD_DIR / "libhl20_aero.so"
-        subprocess.run(
-            ["gcc", "-O3", "-fPIC", "-shared", "-Wall", "-Wextra", str(hl20_c), "-lm", "-o", str(out_so)],
-            check=True,
-        )
-        print(f"         built {out_so.relative_to(REPO_ROOT)}")
-    grail_c = REPO_ROOT / "sim" / "c" / "grail_harmonics.c"
-    if grail_c.exists():
-        out_so = BUILD_DIR / "libgrail.so"
-        subprocess.run(
-            ["gcc", "-O3", "-fPIC", "-shared", "-Wall", "-Wextra", str(grail_c), "-lm", "-o", str(out_so)],
-            check=True,
-        )
-        print(f"         built {out_so.relative_to(REPO_ROOT)}")
-
-
 def build_all(only: set[str] | None = None, jobs: int | None = None) -> None:
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    if not only or "unified_hl20" in only or "hl20_aero" in only or "unified_lunar" in only or "grail" in only:
-        _build_aux_c_libs()
     entries = _load_manifest()
-    selected = [spec for spec in PLANTS if not only or spec[2] in only]
+    selected = [s for s in PLANT_SPECS if not only or s.short in only]
     if not selected:
         return
     n_workers = max(1, min(len(selected), jobs if jobs is not None else (os.cpu_count() or 1)))

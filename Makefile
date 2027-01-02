@@ -2,9 +2,9 @@ CC := gcc
 CFLAGS := -O3 -std=c99 -Wall -Wextra -Ibuild/c_rocket -Icontroller -Icontroller/gnc_c
 LDFLAGS := -lm
 
-.PHONY: all params params-check fetch plants c_runner rocketpy_c_runner gnc_controller sim ascent-orbit validate simupy-plots rocketpy-fetch rocketpy-validate rocketpy-mc pages test benchmark secret-check pipeline clean
+.PHONY: all params params-check fetch hl20-fetch plants c_runner rocketpy_c_runner gnc_controller hl20_aero grail sim ascent-orbit validate simupy-plots lunar reentry rocketpy-fetch rocketpy-validate rocketpy-mc pages test benchmark secret-check pipeline clean
 
-all: plants c_runner rocketpy_c_runner gnc_controller
+all: plants c_runner rocketpy_c_runner gnc_controller hl20_aero grail
 
 params:
 	python3 -m tools.gen_params
@@ -15,8 +15,23 @@ params-check:
 fetch:
 	python3 -m validation.fetch_reference
 
+hl20-fetch:
+	python3 -m validation.fetch_hl20_reference
+
 plants:
 	python3 -m sim.py.build_plants
+
+hl20_aero: build/libhl20_aero.so
+
+build/libhl20_aero.so: sim/c/hl20_aero.c sim/c/hl20_aero.h
+	@mkdir -p build results
+	$(CC) -O3 -fPIC -shared -Wall -Wextra sim/c/hl20_aero.c -o $@ $(LDFLAGS)
+
+grail: build/libgrail.so
+
+build/libgrail.so: sim/c/grail_harmonics.c sim/c/grail_harmonics.h
+	@mkdir -p build results
+	$(CC) -O3 -fPIC -shared -Wall -Wextra sim/c/grail_harmonics.c -o $@ $(LDFLAGS)
 
 c_runner: build/run_case17_c
 
@@ -75,6 +90,14 @@ ascent-orbit: all
 validate:
 	python3 -m validation.nesc
 
+lunar: all
+	python3 -m sim.py.run_lunar
+	python3 -m validation.lunar.plots
+
+reentry: all
+	python3 -m sim.py.run_hl20
+	python3 -m validation.reentry.plots
+
 simupy-plots:
 	python3 -m validation.simupy_plots
 
@@ -114,7 +137,7 @@ secret-check:
 		echo "Secret and path hygiene check clean."; \
 	fi
 
-pipeline: fetch all sim ascent-orbit validate simupy-plots rocketpy-validate rocketpy-mc test benchmark pages
+pipeline: fetch hl20-fetch all sim ascent-orbit validate simupy-plots lunar reentry rocketpy-validate rocketpy-mc test benchmark pages
 
 clean:
-	rm -rf build results/*.csv results/*.json results/junit.xml results/ci_summary.md results/plots
+	rm -rf build results/*.csv results/*.json results/junit.xml results/ci_summary.md results/plots results/lunar results/reentry

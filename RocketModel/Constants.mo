@@ -32,6 +32,15 @@ package Constants "WGS-84, J2 gravitation, US76 atmosphere, propulsion, and unit
   constant Real dut1_nesc_orb = -0.469 "UT1 - UTC at 2007-11-20 [s]";
   constant Real rho_fixed_orb6a = 1.4e-12 "Fixed density for Orbit 6A [kg/m^3]";
 
+  // Lunar constants (NESC-RP-23-01853 Vol. 1 Table E, GRAIL gggrx_1200a, IAU 2015)
+  constant Real mu_moon_de440 = 4902800118457.55 "DE440 Moon GM [m^3/s^2]";
+  constant Real mu_moon_grail = 4902800122445.3 "GRAIL Moon GM [m^3/s^2]";
+  constant Real mu_earth_de440 = 398600435507022.7 "DE440 Earth GM [m^3/s^2]";
+  constant Real mu_sun_de440 = 1.3271244004127942e+20 "DE440 Sun GM [m^3/s^2]";
+  constant Real r_moon_iau = 1737400.0 "IAU 2015 lunar sphere radius [m]";
+  constant Real r_moon_grail = 1738000.0 "GRAIL reference radius [m]";
+  constant Real lunar_tai_minus_utc = 37.0 "NESC 2023 TAI - UTC [s]";
+
   // Standard gravity used by NESC SIM 04/05 propulsion (twostage_prop.dml truncates to 9.8066)
   constant Real g0_prop = 9.80665 "Propulsion Isp gravity constant [m/s^2]";
 

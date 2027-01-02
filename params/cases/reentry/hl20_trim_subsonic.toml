@@ -1,14 +1,27 @@
-[case]
-id = "HL20_Trim_Subsonic"
+# Declarative check-case configuration for unified RocketModel.Plant.RigidBody6DOF
+
+[meta]
+case_id = "HL20_Trim_Subsonic"
 category = "reentry"
+description = "Subsonic 1-g constant-dynamic-pressure steady glide trim (M = 0.3, 0.6, 0.8, 0.95)"
 plant = "unified_hl20"
-description = "Subsonic 1-g constant-dynamic-pressure steady glide trim (M = 0.6, 0.8, 0.95)"
+output_format = "reentry"
 reference = "NASA TM-107580 Appendix D"
 vehicle_toml = "params/vehicle_hl20.toml"
-env_mode = 0
-aero_mode = 3
-prop_mode = 0
-earth_omega = 0.0
+
+[simulation]
+t_end_s = 0.0
+dt_out_s = 0.0
 mach_points = [0.3, 0.6, 0.8, 0.95]
-alpha_deg = [18.83, 10.0, 10.0, 10.0]
+alt_m_points = [1500.0, -1.0, -1.0, -1.0]
+alpha_deg = [-1.0, 10.0, 10.0, 10.0]
 max_qdot_rad_s2 = 1e-5
+
+[initial_conditions]
+mode = "trim_envelope"
+
+[model]
+env_mode = 0.0
+aero_mode = 3.0
+prop_mode = 0.0
+earth_omega = 0.0

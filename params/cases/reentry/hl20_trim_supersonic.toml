@@ -1,14 +1,27 @@
-[case]
-id = "HL20_Trim_Supersonic"
+# Declarative check-case configuration for unified RocketModel.Plant.RigidBody6DOF
+
+[meta]
+case_id = "HL20_Trim_Supersonic"
 category = "reentry"
-plant = "unified_hl20"
 description = "Supersonic 1-g steady glide trim corridor (M = 1.2 to 4.0) with upper-body-flap assist"
+plant = "unified_hl20"
+output_format = "reentry"
 reference = "NASA TM-107580 p. 16 & Appendix D"
 vehicle_toml = "params/vehicle_hl20.toml"
-env_mode = 0
-aero_mode = 3
-prop_mode = 0
-earth_omega = 0.0
+
+[simulation]
+t_end_s = 0.0
+dt_out_s = 0.0
 mach_points = [1.2, 1.6, 2.0, 2.5, 3.0, 3.5, 4.0]
+alt_m_points = [-1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0]
 alpha_deg = [8.0, 6.0, 6.0, 8.0, 12.0, 12.0, 14.0]
 max_qdot_rad_s2 = 1e-5
+
+[initial_conditions]
+mode = "trim_envelope"
+
+[model]
+env_mode = 0.0
+aero_mode = 3.0
+prop_mode = 0.0
+earth_omega = 0.0

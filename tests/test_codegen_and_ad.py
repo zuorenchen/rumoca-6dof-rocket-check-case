@@ -27,55 +27,25 @@ def _load_mod(path: Path, name: str):
     return mod
 
 
-@pytest.mark.parametrize(
-    "rel_mo,qname,expected_n_states",
-    [
-        ("RocketModel/Plant/RigidBody6DOF.mo", "RocketModel.Plant.RigidBody6DOF", 14),
-        (None, "RocketModel.Plant.RigidBody6DOF_Atmos", 13),
-        (None, "RocketModel.Plant.RigidBody6DOF_Rocket", 14),
-        (None, "RocketModel.Plant.RigidBody6DOF_Orbital", 13),
-        ("RocketModel/Plant/RocketPlant6DOF.mo", "RocketModel.Plant.RocketPlant6DOF", 14),
-        ("RocketModel/Plant/PassiveSphere6DOF.mo", "RocketModel.Plant.PassiveSphere6DOF", 13),
-        ("RocketModel/Plant/PassiveBrick6DOF.mo", "RocketModel.Plant.PassiveBrick6DOF", 13),
-        ("RocketModel/Plant/OrbitalSpacecraft6DOF.mo", "RocketModel.Plant.OrbitalSpacecraft6DOF", 13),
-        ("RocketModel/Plant/RocketPyPlant6DOF.mo", "RocketModel.Plant.RocketPyPlant6DOF", 13),
-        (None, "RocketModel.Plant.RocketPlant6DOF_Autonomous", 25),
-        (None, "RocketModel.Plant.RocketPlant6DOF_TwoStageLV", 42),
-        ("RocketModel/Navigation/StrapdownINS.mo", "RocketModel.Navigation.StrapdownINS", 16),
-    ],
-)
-def test_minimal_states_and_all_targets_compile(
-    rel_mo: str | None, qname: str, expected_n_states: int
-) -> None:
-    from sim.py.build_plants import INLINE_SOURCES
+from sim.py.build_plants import PLANT_SPECS, PlantSpec
 
+
+@pytest.mark.parametrize("spec", PLANT_SPECS, ids=[s.short for s in PLANT_SPECS])
+def test_minimal_states_and_all_targets_compile(spec: PlantSpec) -> None:
     sess = rumoca.Session(roots=[str(MODELICA_ROOT)])
-    short = {
-        "RigidBody6DOF": "unified",
-        "RigidBody6DOF_Atmos": "unified_atmos",
-        "RigidBody6DOF_Rocket": "unified_rocket",
-        "RigidBody6DOF_Orbital": "unified_orbital",
-        "RocketPlant6DOF": "rocket",
-        "PassiveSphere6DOF": "sphere",
-        "PassiveBrick6DOF": "brick",
-        "OrbitalSpacecraft6DOF": "orbital",
-        "RocketPyPlant6DOF": "rocketpy",
-        "RocketPlant6DOF_Autonomous": "autonomous_rocket",
-        "RocketPlant6DOF_TwoStageLV": "two_stage_lv_rocket",
-        "StrapdownINS": "ins",
-    }[qname.split(".")[-1]]
-    if rel_mo is not None:
-        model = sess.load(str(MODELICA_ROOT / rel_mo), model=qname)
+    if spec.rel_mo is not None:
+        model = sess.load(str(MODELICA_ROOT / spec.rel_mo), model=spec.qname)
     else:
-        model = sess.loads(INLINE_SOURCES[short], model=qname)
+        assert spec.inline_src is not None
+        model = sess.loads(spec.inline_src, model=spec.qname)
     st = model.structure()
     assert st.is_balanced and st.is_matched and st.n_algebraic_loops == 0
     for tgt in ("c-ode", "casadi-ode", "jax-ode", "rust-fixed-ode"):
         rendered = model.render(tgt)
         assert len(rendered) > 1000
     # Verify exact scalar state count via generated C header
-    hdr = (BUILD_DIR / f"c_{short}" / f"{qname.replace('.', '_')}_ode.h").read_text()
-    assert f"DERIVATIVE_LEN = {expected_n_states}" in hdr
+    hdr = (BUILD_DIR / f"c_{spec.short}" / f"{spec.c_prefix}_ode.h").read_text()
+    assert f"DERIVATIVE_LEN = {spec.n_states}" in hdr
 
 
 def test_casadi_symbolic_jacobians_table_and_smooth() -> None:
@@ -133,14 +103,18 @@ def test_jax_jit_vmap_and_jacfwd() -> None:
 
 
 def test_orbital_casadi_and_jax_ad() -> None:
-    ca_mod = _load_mod(BUILD_DIR / "casadi" / "OrbitalSpacecraft6DOF_casadi.py", "orbital_ca")
-    jx_mod = _load_mod(BUILD_DIR / "jax" / "OrbitalSpacecraft6DOF_jax.py", "orbital_jax")
-    assert int(ca_mod.rhs.size1_in(2)) == 6
-    assert jx_mod.N_U == 6
+    ca_mod = _load_mod(BUILD_DIR / "casadi" / "RigidBody6DOF_Orbital_casadi.py", "orbital_ca")
+    jx_mod = _load_mod(BUILD_DIR / "jax" / "RigidBody6DOF_Orbital_jax.py", "orbital_jax")
+    n_u = int(ca_mod.rhs.size1_in(2))
+    assert n_u == jx_mod.N_U
+    assert n_u >= 6
 
     p_names = list(ca_mod.PARAM_NAMES)
     p_val = np.array(ca_mod.DEFAULT_P, dtype=float)
     overrides = {
+        "env_mode": 1.0,
+        "aero_mode": 2.0,
+        "prop_mode": 0.0,
         "CD": 2.0,
         "grav_order": 8.0,
         "use_third_body": 1.0,
@@ -148,26 +122,31 @@ def test_orbital_casadi_and_jax_ad() -> None:
         "atmos_mode": 2.0,
     }
     for k, v in overrides.items():
-        p_val[p_names.index(k)] = v
+        if k in p_names:
+            p_val[p_names.index(k)] = v
+
+    u_names = list(ca_mod.INPUT_NAMES)
+    f_cols = [u_names.index(k) for k in ("F_ctrl_bx", "F_ctrl_by", "F_ctrl_bz")]
+    m_cols = [u_names.index(k) for k in ("M_ctrl_bx", "M_ctrl_by", "M_ctrl_bz")]
 
     r0 = np.array([-4315967.74, 960356.20, 5167269.53])
     v0 = np.array([129.091037, -7491.513855, 1452.515654])
     q0 = np.array([1.0, 0.0, 0.0, 0.0])
     w0 = np.array([0.0, -0.001122, 0.0])
     x_val = np.concatenate([r0, v0, q0, w0])
-    u_val = np.zeros(6)
+    u_val = np.zeros(n_u)
 
     t_sym = ca.MX.sym("t")
     x_sym = ca.MX.sym("x", 13)
-    u_sym = ca.MX.sym("u", 6)
+    u_sym = ca.MX.sym("u", n_u)
     p_sym = ca.MX.sym("p", len(p_val))
     xdot = ca_mod.rhs(t_sym, x_sym, u_sym, p_sym)
     Jx = np.array(ca.Function("Jx_orb", [t_sym, x_sym, u_sym, p_sym], [ca.jacobian(xdot, x_sym)])(60.0, x_val, u_val, p_val))
     Ju = np.array(ca.Function("Ju_orb", [t_sym, x_sym, u_sym, p_sym], [ca.jacobian(xdot, u_sym)])(60.0, x_val, u_val, p_val))
     assert Jx.shape == (13, 13) and np.all(np.isfinite(Jx))
-    assert Ju.shape == (13, 6) and np.all(np.isfinite(Ju))
-    assert np.linalg.norm(Ju[:, :3]) > 0.0
-    assert np.linalg.norm(Ju[:, 3:]) > 0.0
+    assert Ju.shape == (13, n_u) and np.all(np.isfinite(Ju))
+    assert np.linalg.norm(Ju[:, f_cols]) > 0.0
+    assert np.linalg.norm(Ju[:, m_cols]) > 0.0
 
     xj = jnp.array(x_val, dtype=jnp.float64)
     uj = jnp.array(u_val, dtype=jnp.float64)

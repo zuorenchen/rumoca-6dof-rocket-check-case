@@ -74,6 +74,15 @@ FT2M: float = float(CONSTANTS["units"]["ft2m"])
 LBF2N: float = float(CONSTANTS["units"]["lbf2n"])
 SLUG2KG: float = LBF2N / FT2M
 
+# NESC 2023 Lunar constants (single source from params/constants.toml)
+MU_MOON_DE440: float = float(CONSTANTS["lunar"]["mu_moon_de440_m3_s2"])
+MU_MOON_GRAIL: float = float(CONSTANTS["lunar"]["mu_moon_grail_m3_s2"])
+MU_EARTH_DE440: float = float(CONSTANTS["lunar"]["mu_earth_de440_m3_s2"])
+MU_SUN_DE440: float = float(CONSTANTS["lunar"]["mu_sun_de440_m3_s2"])
+R_MOON_IAU_M: float = float(CONSTANTS["lunar"]["r_moon_iau_m"])
+R_MOON_GRAIL_M: float = float(CONSTANTS["lunar"]["r_moon_grail_m"])
+LUNAR_TAI_MINUS_UTC_S: float = float(CONSTANTS["lunar"]["tai_minus_utc_s"])
+
 # NESC two-stage rocket constants
 _veh = VEHICLE_NESC["vehicle"]
 _s1 = VEHICLE_NESC["stage1"]

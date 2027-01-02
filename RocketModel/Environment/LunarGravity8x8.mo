@@ -32,76 +32,9 @@ package LunarGravity8x8 "GRAIL gggrx_1200a 8x8 lunar spherical harmonic gravitat
   function accelPAM8x8 "GRAIL 8x8 gravitational acceleration in Moon Principal Axis (PAM) frame [m/s^2]"
     input Real r_pam[3];
     output Real g_pam[3];
-  protected
-    Real x; Real y; Real z;
-    Real r2; Real d_r; Real rho; Real xr; Real yr; Real zr;
-    Real V[10, 10];
-    Real W[10, 10];
-    Real ax; Real ay; Real az;
-    Real fac; Real nf; Real mf;
-    Real cnm; Real snm;
-    Real scale;
   algorithm
-    x := r_pam[1]; y := r_pam[2]; z := r_pam[3];
-    r2 := x * x + y * y + z * z;
-    d_r := R_ref_m / r2;
-    rho := R_ref_m * d_r;
-    xr := x * d_r;
-    yr := y * d_r;
-    zr := z * d_r;
-    V := fill(0.0, 10, 10);
-    W := fill(0.0, 10, 10);
-    V[1, 1] := R_ref_m / sqrt(r2);
-    W[1, 1] := 0.0;
-    // Zonal column m = 0 (index 1) for n = 1..9 (indices 2..10)
-    V[2, 1] := zr * V[1, 1];
-    for n in 2:9 loop
-      nf := n;
-      V[n + 1, 1] := ((2.0 * nf - 1.0) * zr * V[n, 1] - (nf - 1.0) * rho * V[n - 1, 1]) / nf;
-    end for;
-    // Sectorial diagonal m = 1..9
-    for m in 1:9 loop
-      mf := m;
-      V[m + 1, m + 1] := (2.0 * mf - 1.0) * (xr * V[m, m] - yr * W[m, m]);
-      W[m + 1, m + 1] := (2.0 * mf - 1.0) * (xr * W[m, m] + yr * V[m, m]);
-    end for;
-    // First sub-diagonal n = m + 1 for m = 1..8
-    for m in 1:8 loop
-      mf := m;
-      V[m + 2, m + 1] := (2.0 * mf + 1.0) * zr * V[m + 1, m + 1];
-      W[m + 2, m + 1] := (2.0 * mf + 1.0) * zr * W[m + 1, m + 1];
-    end for;
-    // Remaining tesseral terms n = m + 2..9 for m = 1..7
-    for m in 1:7 loop
-      mf := m;
-      for n in (m + 2):9 loop
-        nf := n;
-        V[n + 1, m + 1] := ((2.0 * nf - 1.0) * zr * V[n, m + 1] - (nf + mf - 1.0) * rho * V[n - 1, m + 1]) / (nf - mf);
-        W[n + 1, m + 1] := ((2.0 * nf - 1.0) * zr * W[n, m + 1] - (nf + mf - 1.0) * rho * W[n - 1, m + 1]) / (nf - mf);
-      end for;
-    end for;
-    // Sum acceleration (Montenbruck & Gill Eq. 3.33) for degree n = 0..8
-    ax := 0.0; ay := 0.0; az := 0.0;
-    for n in 0:8 loop
-      nf := n;
-      cnm := C_un[n + 1, 1];
-      ax := ax - cnm * V[n + 2, 2];
-      ay := ay - cnm * W[n + 2, 2];
-      az := az - (nf + 1.0) * cnm * V[n + 2, 1];
-      for m in 1:n loop
-        mf := m;
-        cnm := C_un[n + 1, m + 1];
-        snm := S_un[n + 1, m + 1];
-        fac := (nf - mf + 2.0) * (nf - mf + 1.0);
-        ax := ax + 0.5 * (-cnm * V[n + 2, m + 2] - snm * W[n + 2, m + 2]
-          + fac * (cnm * V[n + 2, m] + snm * W[n + 2, m]));
-        ay := ay + 0.5 * (-cnm * W[n + 2, m + 2] + snm * V[n + 2, m + 2]
-          + fac * (-cnm * W[n + 2, m] + snm * V[n + 2, m]));
-        az := az + (nf - mf + 1.0) * (-cnm * V[n + 2, m + 1] - snm * W[n + 2, m + 1]);
-      end for;
-    end for;
-    scale := mu_grail / (R_ref_m * R_ref_m);
-    g_pam := {scale * ax, scale * ay, scale * az};
+    g_pam := RocketModel.Environment.GravityHarmonics.cunningham8x8(
+      r_pam, R_ref_m, mu_grail, C_un, S_un);
   end accelPAM8x8;
 
   function accelMI "Rotate r_mi -> PAM, evaluate GRAIL (order 0=point mass, 8=8x8), rotate back to MI"

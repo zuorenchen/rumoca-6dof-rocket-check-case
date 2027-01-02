@@ -53,8 +53,11 @@ SCENARIOS = [
     ("Lunar_09b", "scn_9b", "Lunar_09b", APOLLO,   "grail_8",    True,   28800.0, [0.5, 1.0, -2.0],  True),
 ]
 
-MU_MOON_DE440 = 4902.8001184575496e9
-MU_MOON_GRAIL = 4902.8001224453001e9
+import sys
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from rocket_params import MU_MOON_DE440, MU_MOON_GRAIL
 
 
 def main() -> None:
@@ -77,33 +80,46 @@ def main() -> None:
         grav_order = 0 if grav == "point_mass" else (8 if grav == "grail_8" else 320)
         fname = f"{case_id.lower()}.toml"
 
-        text = f"""[case]
-id = "{case_id}"
+        text = f"""# Declarative check-case configuration for unified RocketModel.Plant.RigidBody6DOF
+
+[meta]
+case_id = "{case_id}"
 category = "lunar"
+description = "NESC 2023 lunar {grav}{' + 3B' if tb else ''} ({body['body']})"
+plant = "unified_lunar"
+output_format = "lunar"
+body = "{body['body']}"
 scn_dir = "{scn}"
 file_prefix = "{prefix}"
-plant = "unified_lunar"
-body = "{body['body']}"
+grav_model = "{grav}"
 reference = "NESC-RP-23-01853 Vol. 1 ({case_id})"
 
-[time]
+[simulation]
+t_end_s = {dur:.1f}
+dt_out_s = 60.0
+rtol = 1e-12
+atol = 1e-12
 j2000_utc0_s = {j2000_utc_s:.15g}
 tai_minus_utc_s = 37.0
 dut1_s = 0.0
-duration_s = {dur:.1f}
-dt_out_s = 60.0
+has_moment_profile = {"true" if mp else "false"}
 
-[environment]
-env_mode = 2
-aero_mode = 0
-prop_mode = 0
-grav_model = "{grav}"
-grav_order = {grav_order}
+[initial_conditions]
+mode = "inertial"
+r_eci_m = [{', '.join(f'{x:.17g}' for x in r_start)}]
+v_eci_mps = [{', '.join(f'{x:.17g}' for x in v_start)}]
+q_ib = [{', '.join(f'{x:.17g}' for x in q_start)}]
+omega_b_rad_s = [{', '.join(f'{x:.17g}' for x in omega_start)}]
+
+[model]
+env_mode = 2.0
+aero_mode = 0.0
+prop_mode = 0.0
+qnorm_gain = 0.0
+lunar_grav_order = {float(grav_order):.1f}
+lunar_use_third_body = {1.0 if tb else 0.0}
 mu_central = {mu_c:.16e}
-use_third_body = {1 if tb else 0}
-use_grav_gradient = 0
-
-[vehicle]
+use_grav_gradient = 0.0
 mass_kg = {body['mass_kg']}
 Ixx = {body['Ixx']}
 Iyy = {body['Iyy']}
@@ -112,13 +128,6 @@ Ixy = {body['Ixy']}
 Iyz = {body['Iyz']}
 Izx = {body['Izx']}
 r_sensor_b = {sensor}
-has_moment_profile = {"true" if mp else "false"}
-
-[initial_state]
-r_start = [{', '.join(f'{x:.17g}' for x in r_start)}]
-v_start = [{', '.join(f'{x:.17g}' for x in v_start)}]
-q_start = [{', '.join(f'{x:.17g}' for x in q_start)}]
-omega_start = [{', '.join(f'{x:.17g}' for x in omega_start)}]
 """
         (OUT_DIR / fname).write_text(text, encoding="utf-8")
         print(f"wrote params/cases/lunar/{fname} (t0_j2000_utc={j2000_utc_s:.2f}s, grav={grav}, 3B={tb})")

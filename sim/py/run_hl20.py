@@ -17,17 +17,27 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from controller.hl20_fcs import HL20FlightControlSystem
+from sim.py.case_config import find_case_toml, load_case_config
 from sim.py.hl20_aero import HL20AeroModel, load_hl20_params
 from sim.py.hl20_trim import make_hl20_plant_params, solve_hl20_trim
 from sim.py.plant_wrapper import CPlant
 
-STATIC_SHOTS_PATH = REPO_ROOT / "params" / "cases" / "reentry" / "hl20_static_shots.json"
 DEFAULT_OUT_DIR = REPO_ROOT / "results" / "reentry"
 
 
-def run_static_shots(aero: HL20AeroModel | None = None) -> dict[str, Any]:
+def run_static_shots(
+    aero: HL20AeroModel | None = None,
+    *,
+    shots_path: Path | None = None,
+    tol_override: float | None = None,
+) -> dict[str, Any]:
     model = aero or HL20AeroModel()
-    shots = json.loads(STATIC_SHOTS_PATH.read_text(encoding="utf-8"))
+    if shots_path is None:
+        cfg_static = load_case_config(find_case_toml("HL20_Static_24"))
+        shots_path = REPO_ROOT / str(cfg_static.simulation_extra["shots_json"])
+        if tol_override is None:
+            tol_override = float(cfg_static.simulation_extra["tol_override"])
+    shots = json.loads(shots_path.read_text(encoding="utf-8"))
     in_keys = (
         "ALP_UNLIM", "BETA", "XMACH", "PB", "QB", "RB", "VRW", "H_rwy",
         "DBFUL", "DBFUR", "DBFLL", "DBFLR", "DWFL", "DWFR", "DRUD", "DLG",
@@ -43,7 +53,7 @@ def run_static_shots(aero: HL20AeroModel | None = None) -> dict[str, Any]:
         errs = {}
         for i, k in enumerate(out_keys):
             e = abs(float(out[i]) - sh["outputs"][k])
-            tol = float(sh["tol"][k])
+            tol = float(tol_override) if tol_override is not None else float(sh["tol"][k])
             errs[k] = e
             max_err = max(max_err, e)
             max_ratio = max(max_ratio, e / tol)
@@ -173,20 +183,20 @@ def run_all_hl20(out_dir: Path | None = None) -> dict[str, Any]:
     # 1) Gate 1: All 24 NASA staticShots
     static_res = run_static_shots(aero)
 
-    # 2) Trim envelope across subsonic, transonic, supersonic Mach numbers (TM-107580 fixed-alpha 1-g mode)
-    trim_specs = [
-        (0.3, 1500.0, None),
-        (0.6, None, 10.0),
-        (0.8, None, 10.0),
-        (0.95, None, 10.0),
-        (1.2, None, 8.0),
-        (1.6, None, 6.0),
-        (2.0, None, 6.0),
-        (2.5, None, 8.0),
-        (3.0, None, 12.0),
-        (3.5, None, 12.0),
-        (4.0, None, 14.0),
-    ]
+    # 2) Trim envelope across subsonic, transonic, supersonic Mach numbers (from TOML configs)
+    trim_specs: list[tuple[float, float | None, float | None]] = []
+    for trim_id in ("HL20_Trim_Subsonic", "HL20_Trim_Supersonic"):
+        tcfg = load_case_config(find_case_toml(trim_id))
+        tsim = tcfg.simulation_extra
+        mach_pts = tsim["mach_points"]
+        alt_pts = tsim.get("alt_m_points", [-1.0] * len(mach_pts))
+        alpha_pts = tsim.get("alpha_deg", [-1.0] * len(mach_pts))
+        for m_val, h_val, a_val in zip(mach_pts, alt_pts, alpha_pts):
+            trim_specs.append((
+                float(m_val),
+                None if float(h_val) < 0.0 else float(h_val),
+                None if float(a_val) < 0.0 else float(a_val),
+            ))
     trim_rows = []
     trim_by_m = {}
     for m_val, h_val, a_val in trim_specs:
@@ -211,25 +221,33 @@ def run_all_hl20(out_dir: Path | None = None) -> dict[str, Any]:
             }
         )
 
-    # 3) Closed-loop TM-107580 Appendix F style pitch-pulse dynamic checks (M=0.8, 2.0, 4.0)
+    # 3) Closed-loop TM-107580 Appendix F style pitch-pulse dynamic checks (from TOML config)
+    pcfg = load_case_config(find_case_toml("HL20_Pitch_Pulse"))
+    psim = pcfg.simulation_extra
+    p_start = float(psim["pulse_start_s"])
+    p_end = p_start + float(psim["pulse_dur_s"])
+    p_dt = float(psim["dt_s"])
+    p_sample = int(psim.get("sample_every", 2))
     pulse_results = {}
-    for m_val, stick_sign in [(0.8, 1.0), (2.0, -1.0), (4.0, 1.0)]:
-        tr = trim_by_m[m_val]
+    for m_val, stick_sign in zip(psim["mach_cases"], psim["stick_signs"]):
+        m_f = float(m_val)
+        sign_f = float(stick_sign)
+        tr = trim_by_m[m_f]
         fcs = HL20FlightControlSystem(tr.controls_deg, tr.alpha_deg, tr.qbar_pa)
 
         def make_pulse_cb(fcs_obj: HL20FlightControlSystem, sign: float):
             def _cb(t_s, a_d, b_d, p_r, q_r, r_r, mach_v, qbar_v, alt_v, dt_s):
-                stick = sign * 1.0 if 1.0 <= t_s < 2.0 else 0.0
+                stick = sign * 1.0 if p_start <= t_s < p_end else 0.0
                 return fcs_obj.update(a_d, b_d, p_r, q_r, r_r, mach_v, qbar_v, stick, 0.0, 0.0, 0.0, dt_s)
             return _cb
 
-        hist = _simulate_rk4(plant, aero, p_vec, tr.x0, t_end=10.0, dt=0.02, ctrl_fn=make_pulse_cb(fcs, stick_sign), sample_every=2)
-        key = f"M{str(m_val).replace('.', 'p')}"
+        hist = _simulate_rk4(plant, aero, p_vec, tr.x0, t_end=pcfg.t_end_s, dt=p_dt, ctrl_fn=make_pulse_cb(fcs, sign_f), sample_every=p_sample)
+        key = f"M{str(m_f).replace('.', 'p')}"
         np.savez(target / f"hl20_pulse_{key}.npz", **hist)
         pulse_results[key] = {
-            "mach0": m_val,
+            "mach0": m_f,
             "alt0_m": tr.alt_m,
-            "stick_sign": stick_sign,
+            "stick_sign": sign_f,
             "alpha0_deg": float(hist["alpha_deg"][0]),
             "alpha_peak_deg": float(hist["alpha_deg"][np.argmax(np.abs(hist["alpha_deg"] - hist["alpha_deg"][0]))]),
             "alpha_end_deg": float(hist["alpha_deg"][-1]),
@@ -239,13 +257,15 @@ def run_all_hl20(out_dir: Path | None = None) -> dict[str, Any]:
             "all_finite": bool(all(np.all(np.isfinite(v)) for v in hist.values())),
         }
 
-    # 4) Full supersonic-to-subsonic atmospheric glide (M=4.0 -> 0.55) with trim-scheduled FCS
+    # 4) Full supersonic-to-subsonic atmospheric glide with trim-scheduled FCS (from TOML config)
+    gcfg = load_case_config(find_case_toml("HL20_Entry_Glide"))
+    gsim = gcfg.simulation_extra
     sched_m = np.array([r["mach"] for r in trim_rows], dtype=np.float64)
     sched_a = np.array([r["alpha_deg"] for r in trim_rows], dtype=np.float64)
     sched_de = np.array([r["de_deg"] for r in trim_rows], dtype=np.float64)
     sched_dbu = np.array([r["dbfu_deg"] for r in trim_rows], dtype=np.float64)
 
-    tr4 = trim_by_m[4.0]
+    tr4 = trim_by_m[float(gsim["mach_start"])]
     fcs_glide = HL20FlightControlSystem(tr4.controls_deg, tr4.alpha_deg, tr4.qbar_pa)
 
     def glide_cb(t_s, a_d, b_d, p_r, q_r, r_r, mach_v, qbar_v, alt_v, dt_s):
@@ -255,9 +275,16 @@ def run_all_hl20(out_dir: Path | None = None) -> dict[str, Any]:
         return fcs_glide.update(a_d, b_d, p_r, q_r, r_r, mach_v, qbar_v, 0.0, 0.0, 0.0, 0.0, dt_s)
 
     glide_hist = _simulate_rk4(
-        plant, aero, p_vec, tr4.x0,
-        t_end=240.0, dt=0.02, ctrl_fn=glide_cb, sample_every=10,
-        stop_mach=0.55, stop_alt_m=300.0,
+        plant,
+        aero,
+        p_vec,
+        tr4.x0,
+        t_end=gcfg.t_end_s,
+        dt=float(gsim["dt_s"]),
+        ctrl_fn=glide_cb,
+        sample_every=int(gsim.get("sample_every", 10)),
+        stop_mach=float(gsim["mach_stop"]),
+        stop_alt_m=float(gsim.get("stop_alt_m", 300.0)),
     )
     np.savez(target / "hl20_entry_glide.npz", **glide_hist)
 

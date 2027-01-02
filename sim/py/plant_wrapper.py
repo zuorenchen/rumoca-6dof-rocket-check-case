@@ -10,24 +10,9 @@ from typing import Any
 
 import numpy as np
 
-DEFAULT_BUILD_DIR = Path(__file__).resolve().parent.parent.parent / "build"
+from sim.py.build_plants import PLANT_PREFIXES
 
-PLANT_PREFIXES: dict[str, str] = {
-    "unified": "RocketModel_Plant_RigidBody6DOF",
-    "unified_atmos": "RocketModel_Plant_RigidBody6DOF_Atmos",
-    "unified_rocket": "RocketModel_Plant_RigidBody6DOF_Rocket",
-    "unified_orbital": "RocketModel_Plant_RigidBody6DOF_Orbital",
-    "unified_hl20": "RocketModel_Plant_RigidBody6DOF_HL20",
-    "unified_lunar": "RocketModel_Plant_RigidBody6DOF_Lunar",
-    "rocket": "RocketModel_Plant_RocketPlant6DOF",
-    "sphere": "RocketModel_Plant_PassiveSphere6DOF",
-    "brick": "RocketModel_Plant_PassiveBrick6DOF",
-    "orbital": "RocketModel_Plant_OrbitalSpacecraft6DOF",
-    "rocketpy": "RocketModel_Plant_RocketPyPlant6DOF",
-    "autonomous_rocket": "RocketModel_Plant_RocketPlant6DOF_Autonomous",
-    "two_stage_lv_rocket": "RocketModel_Plant_RocketPlant6DOF_TwoStageLV",
-    "ins": "RocketModel_Navigation_StrapdownINS",
-}
+DEFAULT_BUILD_DIR = Path(__file__).resolve().parent.parent.parent / "build"
 
 
 def _parse_header(header_path: Path) -> tuple[str, int, int, int]:
@@ -88,7 +73,7 @@ class CPlant:
 
     @classmethod
     def from_build(cls, short: str, build_dir: Path | None = None) -> CPlant:
-        """Load a compiled plant by short name ('rocket', 'sphere', 'brick', 'orbital', 'rocketpy')."""
+        """Load a compiled plant by short name from `PLANT_PREFIXES`."""
         bdir = DEFAULT_BUILD_DIR if build_dir is None else Path(build_dir)
         prefix = PLANT_PREFIXES[short]
         return cls(bdir / f"lib{short}_plant.so", bdir / f"c_{short}" / f"{prefix}_ode.h")
@@ -105,10 +90,26 @@ class CPlant:
             raise KeyError(f"Unknown p slot '{name}' in {self.prefix}")
         return idx
 
-    def make_params(self, overrides: Mapping[str, float | np.ndarray | list[float] | tuple[float, ...]]) -> np.ndarray:
+    def has_p_slot(self, name: str) -> bool:
+        return int(self._p_slot(name.encode("ascii"))) >= 0
+
+    def make_params(
+        self,
+        overrides: Mapping[str, float | np.ndarray | list[float] | tuple[float, ...]],
+        *,
+        ignore_unknown: bool = False,
+        zero_nan_inputs: bool = True,
+    ) -> np.ndarray:
         p = self.default_p.copy()
+        if zero_nan_inputs:
+            # Rumoca 0.11.1 initializes `input Real` slots in `default_p` to NaN.
+            np.nan_to_num(p, copy=False, nan=0.0)
         for k, v in overrides.items():
-            idx = self.p_slot(k)
+            idx = int(self._p_slot(k.encode("ascii")))
+            if idx < 0:
+                if ignore_unknown:
+                    continue
+                raise KeyError(f"Unknown p slot '{k}' in {self.prefix}")
             arr = np.atleast_1d(np.asarray(v, dtype=np.float64)).ravel()
             p[idx : idx + arr.size] = arr
         rc = self._init_params(p.ctypes.data_as(self._dptr))

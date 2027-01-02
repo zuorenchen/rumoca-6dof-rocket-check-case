@@ -1,16 +1,29 @@
-[case]
-id = "HL20_Pitch_Pulse"
+# Declarative check-case configuration for unified RocketModel.Plant.RigidBody6DOF
+
+[meta]
+case_id = "HL20_Pitch_Pulse"
 category = "reentry"
-plant = "unified_hl20"
 description = "Closed-loop 1-second pitch-stick pulse responses at M = 0.8 (AFT), 2.0 (FWD), 4.0 (AFT)"
+plant = "unified_hl20"
+output_format = "reentry"
 reference = "NASA TM-107580 p. 18 & Appendix F"
 vehicle_toml = "params/vehicle_hl20.toml"
-env_mode = 0
-aero_mode = 3
-prop_mode = 0
-earth_omega = 0.0
+
+[simulation]
+t_end_s = 10.0
+dt_out_s = 0.04
+dt_s = 0.02
+sample_every = 2
 pulse_start_s = 1.0
 pulse_dur_s = 1.0
-run_len_s = 10.0
 mach_cases = [0.8, 2.0, 4.0]
 stick_signs = [1.0, -1.0, 1.0]
+
+[initial_conditions]
+mode = "trim_envelope"
+
+[model]
+env_mode = 0.0
+aero_mode = 3.0
+prop_mode = 0.0
+earth_omega = 0.0

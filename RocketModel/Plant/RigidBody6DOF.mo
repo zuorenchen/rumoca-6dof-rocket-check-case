@@ -202,9 +202,9 @@ model RigidBody6DOF "Hybrid 6-DoF rigid-body plant: compile-time heavy modules +
 
   parameter Real lunar_grav_order = 0.0 if enable_lunar_env "Lunar gravity order: 0 = point mass, 8 = GRAIL 8x8";
   parameter Real lunar_use_third_body = 0.0 if enable_lunar_env "0 = off, 1 = Sun + Earth DE440 third-body";
-  parameter Real mu_earth_de440 = 3.9860043550702266e14 if enable_lunar_env "DE440 Earth GM [m^3/s^2]";
-  parameter Real mu_sun_de440 = 1.3271244004127942e20 if enable_lunar_env "DE440 Sun GM [m^3/s^2]";
-  parameter Real r_moon_iau_m = 1737400.0 if enable_lunar_env "IAU 2015 lunar sphere radius [m]";
+  parameter Real mu_earth_de440 = Constants.mu_earth_de440 if enable_lunar_env "DE440 Earth GM [m^3/s^2]";
+  parameter Real mu_sun_de440 = Constants.mu_sun_de440 if enable_lunar_env "DE440 Sun GM [m^3/s^2]";
+  parameter Real r_moon_iau_m = Constants.r_moon_iau if enable_lunar_env "IAU 2015 lunar sphere radius [m]";
 
   // ---------------------------------------------------------------------------
   // Constant-mass body & full symmetric 3x3 inertia tensor (NASA Vol. II Eq. 3)

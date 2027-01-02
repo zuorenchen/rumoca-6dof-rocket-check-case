@@ -1,30 +1,43 @@
-[case]
-id = "Lunar_03"
+# Declarative check-case configuration for unified RocketModel.Plant.RigidBody6DOF
+
+[meta]
+case_id = "Lunar_03"
 category = "lunar"
+description = "NESC 2023 lunar grail_320 (cylinder)"
+plant = "unified_lunar"
+output_format = "lunar"
+body = "cylinder"
 scn_dir = "scn_3"
 file_prefix = "Lunar_03"
-plant = "unified_lunar"
-body = "cylinder"
+grav_model = "grail_320"
 reference = "NESC-RP-23-01853 Vol. 1 (Lunar_03)"
 
-[time]
+[simulation]
+t_end_s = 28800.0
+dt_out_s = 60.0
+rtol = 1e-12
+atol = 1e-12
 j2000_utc0_s = 805850607.3
 tai_minus_utc_s = 37.0
 dut1_s = 0.0
-duration_s = 28800.0
-dt_out_s = 60.0
+has_moment_profile = false
 
-[environment]
-env_mode = 2
-aero_mode = 0
-prop_mode = 0
-grav_model = "grail_320"
-grav_order = 320
+[initial_conditions]
+mode = "inertial"
+r_eci_m = [-194338.26150101773, 824894.70029990654, 1653703.3919999269]
+v_eci_mps = [80.940433590343133, -1447.8938749999684, 731.72331210002505]
+q_ib = [0.13079246826328303, 0.71260655461245703, -0.66118337731719945, 0.19473512813147839]
+omega_b_rad_s = [0, -0.00087406088939876022, 0]
+
+[model]
+env_mode = 2.0
+aero_mode = 0.0
+prop_mode = 0.0
+qnorm_gain = 0.0
+lunar_grav_order = 320.0
+lunar_use_third_body = 0.0
 mu_central = 4.9028001224452998e+12
-use_third_body = 0
-use_grav_gradient = 0
-
-[vehicle]
+use_grav_gradient = 0.0
 mass_kg = 1000.0
 Ixx = 500.0
 Iyy = 12250.0
@@ -33,10 +46,3 @@ Ixy = 0.0
 Iyz = 0.0
 Izx = 0.0
 r_sensor_b = [0.0, 0.0, 0.0]
-has_moment_profile = false
-
-[initial_state]
-r_start = [-194338.26150101773, 824894.70029990654, 1653703.3919999269]
-v_start = [80.940433590343133, -1447.8938749999684, 731.72331210002505]
-q_start = [0.13079246826328303, 0.71260655461245703, -0.66118337731719945, 0.19473512813147839]
-omega_start = [0, -0.00087406088939876022, 0]

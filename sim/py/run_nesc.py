@@ -22,19 +22,6 @@ from sim.py.ic_builder import FT2M, LBF2N, RE_WGS84, SLUG2KG, build_eci_ic, buil
 from sim.py.plant_wrapper import CPlant
 from validation.nesc.metrics import PASSIVE_CASE_IDS
 
-# Rumoca 0.11.1 leaves scalar `input Real` slots as NaN in default_p.
-ZERO_UNIFIED_INPUTS: dict[str, float] = {
-    "stage1_cmd": 0.0,
-    "stage2_cmd": 0.0,
-    "staged_cmd": 0.0,
-    "F_ctrl_bx": 0.0,
-    "F_ctrl_by": 0.0,
-    "F_ctrl_bz": 0.0,
-    "M_ctrl_bx": 0.0,
-    "M_ctrl_by": 0.0,
-    "M_ctrl_bz": 0.0,
-}
-
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 RESULTS_DIR = REPO_ROOT / "results"
 
@@ -229,34 +216,22 @@ def _write_orbital_csv(path: Path, t_arr: np.ndarray, x_arr: np.ndarray, p_list:
             ])
 
 
-def _filter_plant_params(plant: CPlant, params: dict[str, Any]) -> dict[str, Any]:
-    """Keep only parameter/input keys that exist in the compiled plant."""
-    out: dict[str, Any] = {}
-    for k, v in params.items():
-        try:
-            plant.p_slot(k)
-        except KeyError:
-            continue
-        out[k] = v
-    return out
-
-
 def run_passive_case(case_id: str, plant: CPlant | None = None) -> dict[str, Any]:
     cfg = load_case_config(find_case_toml(case_id))
     if plant is None:
         plant = CPlant.from_build("unified_atmos")
     r0, v0, q0, w0 = cfg.build_initial_state()
-    params = _filter_plant_params(plant, {
-        **ZERO_UNIFIED_INPUTS,
-        **cfg.model_params,
-        "r_start": r0,
-        "v_start": v0,
-        "q_start": q0,
-        "omega_start": w0,
-    })
-
     t_end, dt_out = cfg.t_end_s, cfg.dt_out_s
-    p = plant.make_params(params)
+    p = plant.make_params(
+        {
+            **cfg.model_params,
+            "r_start": r0,
+            "v_start": v0,
+            "q_start": q0,
+            "omega_start": w0,
+        },
+        ignore_unknown=True,
+    )
     if plant.n_state == 14:
         x0 = np.concatenate([r0, v0, q0, w0, [float(cfg.model_params["m_start"])]])
     else:
@@ -296,15 +271,16 @@ def run_orbital_case(spec: OrbitalCaseSpec | str, plant: CPlant) -> dict[str, An
     case_id = spec if isinstance(spec, str) else spec.id
     cfg = load_case_config(find_case_toml(case_id))
     r0, v0, q0, w0 = cfg.build_initial_state()
-    base_params = _filter_plant_params(plant, {
-        **ZERO_UNIFIED_INPUTS,
-        **cfg.model_params,
-        "r_start": r0,
-        "v_start": v0,
-        "q_start": q0,
-        "omega_start": w0,
-    })
-    p_base = plant.make_params(base_params)
+    p_base = plant.make_params(
+        {
+            **cfg.model_params,
+            "r_start": r0,
+            "v_start": v0,
+            "q_start": q0,
+            "omega_start": w0,
+        },
+        ignore_unknown=True,
+    )
     t_end, dt_out = cfg.t_end_s, cfg.dt_out_s
     t_grid = np.round(np.arange(0.0, t_end + 0.5 * dt_out, dt_out), 6)
 
@@ -394,12 +370,20 @@ def integrate_staged_rocket(
         (0.0, 0.0, 0.0),
     )
     m0 = 314000.0
-    p_base = plant.make_params(_filter_plant_params(plant, {
-        **ZERO_UNIFIED_INPUTS,
-        **(extra_params or {}),
-        "r_start": r0, "v_start": v0, "q_start": q0, "omega_start": w0,
-        "m_start": m0, "k_jet": k_jet, "qnorm_gain": qnorm_gain, "use_smooth_aero": use_smooth_aero,
-    }))
+    p_base = plant.make_params(
+        {
+            **(extra_params or {}),
+            "r_start": r0,
+            "v_start": v0,
+            "q_start": q0,
+            "omega_start": w0,
+            "m_start": m0,
+            "k_jet": k_jet,
+            "qnorm_gain": qnorm_gain,
+            "use_smooth_aero": use_smooth_aero,
+        },
+        ignore_unknown=True,
+    )
     cmd_slots = StagingController.cmd_slots(plant)
     ctrl = StagingController(coast_duration_s=coast_s)
 

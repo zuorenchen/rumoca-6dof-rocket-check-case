@@ -44,6 +44,7 @@ def render_constants_mo(c: dict[str, Any], env: dict[str, Any]) -> str:
     w = c["wgs84"]
     g = c["gravity"]
     o = c["orbital"]
+    lu = c["lunar"]
     sg = c["standard_gravity"]
     u = c["units"]
     us = env["us76"]
@@ -80,6 +81,15 @@ package Constants "WGS-84, J2 gravitation, US76 atmosphere, propulsion, and unit
   constant Real leap_s_nesc_orb = {_fmt(o['leap_s_nesc_orb'])} "TAI - UTC leap seconds at 2007-11-20 [s]";
   constant Real dut1_nesc_orb = {_fmt(o['dut1_nesc_orb'])} "UT1 - UTC at 2007-11-20 [s]";
   constant Real rho_fixed_orb6a = {_fmt(o['rho_fixed_orb6a_kg_m3'])} "Fixed density for Orbit 6A [kg/m^3]";
+
+  // Lunar constants (NESC-RP-23-01853 Vol. 1 Table E, GRAIL gggrx_1200a, IAU 2015)
+  constant Real mu_moon_de440 = {_fmt(lu['mu_moon_de440_m3_s2'])} "DE440 Moon GM [m^3/s^2]";
+  constant Real mu_moon_grail = {_fmt(lu['mu_moon_grail_m3_s2'])} "GRAIL Moon GM [m^3/s^2]";
+  constant Real mu_earth_de440 = {_fmt(lu['mu_earth_de440_m3_s2'])} "DE440 Earth GM [m^3/s^2]";
+  constant Real mu_sun_de440 = {_fmt(lu['mu_sun_de440_m3_s2'])} "DE440 Sun GM [m^3/s^2]";
+  constant Real r_moon_iau = {_fmt(lu['r_moon_iau_m'])} "IAU 2015 lunar sphere radius [m]";
+  constant Real r_moon_grail = {_fmt(lu['r_moon_grail_m'])} "GRAIL reference radius [m]";
+  constant Real lunar_tai_minus_utc = {_fmt(lu['tai_minus_utc_s'])} "NESC 2023 TAI - UTC [s]";
 
   // Standard gravity used by NESC SIM 04/05 propulsion (twostage_prop.dml truncates to 9.8066)
   constant Real g0_prop = {_fmt(sg['g0_prop_m_s2'])} "Propulsion Isp gravity constant [m/s^2]";

@@ -87,3 +87,7 @@ def generate_lunar_plots(results_dir: Path, fig_dir: Path) -> dict[str, str]:
     plt.close(fig)
     out["orbits"] = p2.name
     return out
+
+
+if __name__ == "__main__":
+    generate_lunar_plots(Path("results/lunar"), Path("results/plots"))

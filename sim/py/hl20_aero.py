@@ -13,7 +13,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_SO = REPO_ROOT / "build" / "libhl20_aero.so"
 VEHICLE_TOML = REPO_ROOT / "params" / "vehicle_hl20.toml"
 
-FT2M = 0.3048
+from rocket_params import FT2M
+
 M2FT = 1.0 / FT2M
 
 INPUT_NAMES = (
