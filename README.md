@@ -9,7 +9,7 @@ Minimal-state 6-DoF rocket & spacecraft simulator written in Modelica for [Rumoc
 - **CI-generated Validation & Benchmarks:** All accuracy tables, SimuPy-Flight-style plots (37 cases), NESC run times, HIL/JAX benchmarks, RocketPy real-flight comparisons, and ascent-to-orbit diagnostics are published automatically on **[GitHub Pages](https://zuorenchen.github.io/rumoca-6dof-rocket-check-case/)**.
 - **Atmospheric & Orbital Fidelity:** Shared ECI/WGS-84/J2 rigid-body base models covering spherical Earth, `1/r²`, rotational damping, steady/shear wind, IAU-76/80/82 Earth orientation, GEM-T1 `4×4`/`8×8` harmonics, Sun/Moon 3rd-body ephemeris, Jacchia 1970 / NASA CR-179359 MET thermosphere, and gravity-gradient torque.
 - **Realtime HIL & ML/RL Ready:** Native C99 `c-ode` shared libraries and loop-free JAX `vmap + jit` (`float64`) rollouts compiled from the same Modelica source.
-- **Differentiable (AD Jacobians):** Exact **CasADi symbolic** (`∂f/∂x`, `∂f/∂u`) and **JAX forward-mode** (`jax.jit(jax.jacfwd(...))`) Jacobians verified finite across `RocketPlant6DOF`, `OrbitalSpacecraft6DOF`, `RocketPyPlant6DOF`, and `StrapdownINS`, with zero algebraic loops across `c-ode`, `casadi-ode`, `jax-ode`, and `rust-fixed-ode`.
+- **Differentiable (AD Jacobians):** Exact **CasADi symbolic** (`∂f/∂x`, `∂f/∂u`) and **JAX forward-mode** (`jax.jit(jax.jacfwd(...))`) Jacobians verified finite across `RocketPlant6DOF`, `RigidBody6DOF_Orbital`, `RocketPyPlant6DOF`, and `StrapdownINS`, with zero algebraic loops across `c-ode`, `casadi-ode`, `jax-ode`, and `rust-fixed-ode`.
 
 ---
 
@@ -58,13 +58,10 @@ RocketModel/
     StrapdownINS.mo               16-state IMU-origin strapdown INS + GNSS lever-arm observation model
   Plant/
     CoreRigidBody6DOF.mo          Shared 13-state rigid-body EOM with full symmetric 3×3 inertia
+    RigidBody6DOF.mo              Hybrid 6-DoF plant with compile-time lean variants (Atmos, Rocket, Orbital, HL20, Lunar)
     EarthAtmosphereBase6DOF.mo    Shared Earth-rotating geodesy, J2/1/r², NED/Euler, airspeed, & qbar base
     RigidBodyBase6DOF.mo          Shared US76 + linear wind-shear base with diagonal inertia
-    PassiveBodyBase6DOF.mo        Shared constant-mass isotropic-drag base
-    RocketPlant6DOF.mo            Unified rocket plant (14-state default; TVC/IMU/GPS switches → 25-state; with throttle/slosh/flex on the replaceable `VehicleTwoStageLV` package → 42-state `RocketPlant6DOF_TwoStageLV`)
-    PassiveSphere6DOF.mo          13-state passive sphere (Atmos 01, 04–10)
-    PassiveBrick6DOF.mo           13-state asymmetric brick with rotational damping (Atmos 02–03)
-    OrbitalSpacecraft6DOF.mo      13-state orbital spacecraft plant (all 26 Orbit 02–11 cases)
+    RocketPlant6DOF.mo            Rocket plant (14-state default; TVC/IMU/GPS → 25-state; TwoStageLV → 42-state)
     RocketPyPlant6DOF.mo          13-state RocketPy ascent plant (tabulated env/wind, full 3×3 inertia, Barrowman)
 controller/
   staging_controller.{h,c}        External zero-delay staging state machine + CM handoff + wrench hook
@@ -124,7 +121,7 @@ A Rocket Lab Electron-sized two-stage LOX/RP-1 vehicle (single throttle+TVC engi
 | `m` | 1 | Yes | — | Active total vehicle mass `[kg]` (`314→134 t`, jump `99 t`, `99→19 t`) |
 | **Total** | | **14** | **13** | Index-0 explicit ODE, 0 algebraic loops |
 
-Control inputs: `RocketPlant6DOF` (`N_U = 9` scalarized: staging flags + `F_ctrl_b`, `M_ctrl_b`); `OrbitalSpacecraft6DOF` (`N_U = 6` scalarized: `F_ctrl_b`, `M_ctrl_b`); `RocketPyPlant6DOF` (`N_U = 7` scalarized: `motor_on` + `F_aero_ext_b`, `M_aero_ext_b`). For closed-loop navigation, `StrapdownINS` adds a 16-state IMU-origin model (`r_imu_eci[3]`, `v_imu_eci[3]`, `q_ib[4]`, `b_g[3]`, `b_a[3]`) with `N_U = 6` IMU inputs (`f_imu_b[3]`, `omega_imu_b[3]`) and fixed GPS lever-arm outputs.
+Control inputs: `RocketPlant6DOF` (`N_U = 9` scalarized: staging flags + `F_ctrl_b`, `M_ctrl_b`); `RigidBody6DOF_Orbital` (`N_U = 6` scalarized: `F_ctrl_b`, `M_ctrl_b`); `RocketPyPlant6DOF` (`N_U = 7` scalarized: `motor_on` + `F_aero_ext_b`, `M_aero_ext_b`). For closed-loop navigation, `StrapdownINS` adds a 16-state IMU-origin model (`r_imu_eci[3]`, `v_imu_eci[3]`, `q_ib[4]`, `b_g[3]`, `b_a[3]`) with `N_U = 6` IMU inputs (`f_imu_b[3]`, `omega_imu_b[3]`) and fixed GPS lever-arm outputs.
 
 See [docs/nesc_formulation.md](docs/nesc_formulation.md) for why explicit quaternion EOMs are used instead of `Modelica.Mechanics.MultiBody` in Rumoca 0.11.1, and for the analytical proof of jet damping (`k_jet = 0.5`).
 
@@ -137,7 +134,7 @@ All three controlled plants and the `StrapdownINS` navigation model export expli
 | Plant / Model | Generated Modules | State Jacobian `Jx` | Input Jacobian `Ju` | Verified Conditions |
 |---|---|---:|---:|---|
 | `RocketPlant6DOF` | `build/casadi/RocketPlant6DOF_casadi.py`<br>`build/jax/RocketPlant6DOF_jax.py` | `14×14` | `14×9` | Exact lookup tables (`use_smooth_aero = 0.0`) & C∞ smooth surrogate (`1.0`); nonzero wrench sensitivities; `jax.jit(jax.vmap(...))` in `float64` |
-| `OrbitalSpacecraft6DOF` | `build/casadi/OrbitalSpacecraft6DOF_casadi.py`<br>`build/jax/OrbitalSpacecraft6DOF_jax.py` | `13×13` | `13×6` | GEM-T1 `8×8`, Sun/Moon 3rd-body, MET thermosphere, gravity-gradient torque; `jax.jit(jax.vmap(...))` in `float64` |
+| `RigidBody6DOF_Orbital` | `build/casadi/RigidBody6DOF_Orbital_casadi.py`<br>`build/jax/RigidBody6DOF_Orbital_jax.py` | `13×13` | `13×6` | GEM-T1 `8×8`, Sun/Moon 3rd-body, MET thermosphere, gravity-gradient torque; `jax.jit(jax.vmap(...))` in `float64` |
 | `RocketPyPlant6DOF` | `build/casadi/RocketPyPlant6DOF_casadi.py`<br>`build/jax/RocketPyPlant6DOF_jax.py` | `13×13` | `13×7` | Tabulated motor/env/Barrowman surfaces & additive external aero wrench (`F_aero_ext_b`, `M_aero_ext_b`); `jax.jit(jax.vmap(...))` in `float64` |
 | `StrapdownINS` | `build/casadi/StrapdownINS_casadi.py`<br>`build/jax/StrapdownINS_jax.py` | `Φ_15` (`15×15`) | `Γ_15` (`15×6`) | Discrete error-state MEKF Jacobians (`Φ_15`, `Γ_15`, `H_6x15`) compiled to `build/libins_mekf_jac.so` and verified against CasADi AD and finite differences |
 

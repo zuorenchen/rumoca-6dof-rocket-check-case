@@ -1,0 +1,59 @@
+name: Setup CI Environment
+description: Setup Python 3.12 with pip cache, install deps, optionally restore reference cache and compiled plants artifact.
+
+inputs:
+  install-rocketpy:
+    description: Install requirements-rocketpy.txt in addition to requirements.txt
+    required: false
+    default: "false"
+  restore-reference:
+    description: Restore cached reference/ directory
+    required: false
+    default: "false"
+  download-plants:
+    description: Download compiled-plants artifact into build/
+    required: false
+    default: "true"
+  chmod-case17:
+    description: Mark build/run_case17_c executable
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+        cache: pip
+        cache-dependency-path: |
+          requirements.txt
+          requirements-rocketpy.txt
+
+    - name: Install Python dependencies
+      shell: bash
+      run: |
+        if [ "${{ inputs.install-rocketpy }}" = "true" ]; then
+          pip install -r requirements.txt -r requirements-rocketpy.txt
+        else
+          pip install -r requirements.txt
+        fi
+
+    - name: Restore reference cache
+      if: inputs.restore-reference == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: reference
+        key: nesc-ref-v4
+
+    - name: Download compiled plants artifact
+      if: inputs.download-plants == 'true'
+      uses: actions/download-artifact@v4
+      with:
+        name: compiled-plants
+        path: build
+
+    - name: Restore executable permissions
+      if: inputs.chmod-case17 == 'true'
+      shell: bash
+      run: chmod +x build/run_case17_c

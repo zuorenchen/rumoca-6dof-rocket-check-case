@@ -20,18 +20,20 @@ from validation.pages.html_utils import (
     _parse_junit,
     _resolve_git_sha,
 )
-from validation.pages.sections import (
+from validation.pages.example_sections import (
     render_ascent_to_orbit_section,
+    render_models_section,
+    render_rocketpy_section,
+    render_runtimes_section,
+    render_two_stage_lv_section,
+)
+from validation.pages.validation_sections import (
     render_case17_section,
     render_lunar_section,
-    render_models_section,
     render_nesc_orbital_section,
     render_nesc_passive_section,
     render_reentry_section,
-    render_rocketpy_section,
-    render_runtimes_section,
     render_simupy_section,
-    render_two_stage_lv_section,
 )
 from validation.pages.simupy_gallery import _build_simupy_pages
 

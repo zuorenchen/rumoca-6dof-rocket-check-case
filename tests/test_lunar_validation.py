@@ -13,11 +13,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from sim.py.ic_builder import quat_err_deg
 from sim.py.plant_wrapper import CPlant
 from sim.py.run_lunar import (
     Grail320Handle,
     LunarEphemeris,
-    _quat_err_deg,
     run_lunar_case,
 )
 
@@ -62,7 +62,7 @@ def test_lunar_case_matches_nasa_sim07_checkpoints(stem: str, tmp_path: Path):
         assert abs(float(sim["t"][idx]) - pt["t"]) < 1e-6
         dr = float(np.linalg.norm(sim["r_mi"][idx] - np.asarray(pt["r_mi"])))
         dv = float(np.linalg.norm(sim["v_mi"][idx] - np.asarray(pt["v_mi"])))
-        dq = _quat_err_deg(sim["q_mi"][idx], np.asarray(pt["q_mi"]))
+        dq = quat_err_deg(sim["q_mi"][idx], np.asarray(pt["q_mi"]))
         dw = float(np.max(np.abs(sim["w_deg_s"][idx] - np.asarray(pt["w_deg_s"]))))
         # Tight tolerances: 7-day NRHO / 320x320 / 12-phase torque cases allow slightly wider numerical margin
         pos_tol = 2.0 if stem in ("lunar_03", "lunar_08", "lunar_08a", "lunar_08b", "lunar_08c", "lunar_08d") else 0.5
