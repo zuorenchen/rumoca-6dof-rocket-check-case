@@ -2,7 +2,7 @@ CC := gcc
 CFLAGS := -O3 -std=c99 -Wall -Wextra -Ibuild/c_rocket -Icontroller -Icontroller/gnc_c
 LDFLAGS := -lm
 
-.PHONY: all params params-check fetch hl20-fetch plants c_runner rocketpy_c_runner gnc_controller hl20_aero grail sim ascent-orbit validate simupy-plots lunar reentry rocketpy-fetch rocketpy-validate rocketpy-mc pages test benchmark secret-check pipeline clean
+.PHONY: all params params-check fetch lunar-fetch hl20-fetch plants c_runner rocketpy_c_runner gnc_controller hl20_aero grail sim ascent-orbit validate simupy-plots lunar reentry rocketpy-fetch rocketpy-validate rocketpy-mc pages test benchmark secret-check pipeline clean
 
 all: plants c_runner rocketpy_c_runner gnc_controller hl20_aero grail
 
@@ -14,6 +14,9 @@ params-check:
 
 fetch:
 	python3 -m validation.fetch_reference
+
+lunar-fetch:
+	python3 -m validation.fetch_lunar_reference
 
 hl20-fetch:
 	python3 -m validation.fetch_hl20_reference
@@ -137,7 +140,7 @@ secret-check:
 		echo "Secret and path hygiene check clean."; \
 	fi
 
-pipeline: fetch hl20-fetch all sim ascent-orbit validate simupy-plots lunar reentry rocketpy-validate rocketpy-mc test benchmark pages
+pipeline: fetch lunar-fetch hl20-fetch all sim ascent-orbit validate simupy-plots lunar reentry rocketpy-validate rocketpy-mc test benchmark pages
 
 clean:
 	rm -rf build results/*.csv results/*.json results/junit.xml results/ci_summary.md results/plots results/lunar results/reentry

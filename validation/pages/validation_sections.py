@@ -272,6 +272,7 @@ def render_lunar_section(
                 (_fmt(r.get("max_pos_err_m"), ".3e") if "max_pos_err_m" in r else "—", True),
                 (_fmt(r.get("max_vel_err_mps"), ".3e") if "max_vel_err_mps" in r else "—", True),
                 (_fmt(r.get("max_att_err_deg"), ".3e") if "max_att_err_deg" in r else "—", True),
+                (_fmt(r.get("max_rate_err_deg_s"), ".3e") if "max_rate_err_deg_s" in r else "—", True),
                 (_fmt(r.get("max_sens_pos_err_m"), ".3e") if "max_sens_pos_err_m" in r else "—", True),
                 (_fmt_rtf(r.get("speedup_x")), True),
             ])
@@ -280,7 +281,7 @@ def render_lunar_section(
             '(<code>enable_lunar_env = true</code>) with DE440 spline ephemerides '
             '(<code>&lt;1.5 cm</code>, <code>&lt;5e-13 rad</code>) and GRAIL '
             '<code>gggrx_1200a</code> (pure Modelica <code>8×8</code>; C99 normalized Cunningham '
-            '<code>320×320</code> for <code>Lunar_03</code>). Errors reported vs NASA <code>sim_07</code>.</p>'
+            '<code>320×320</code> for <code>Lunar_03</code>). Full-trajectory max errors reported vs NASA <code>sim_07</code>.</p>'
         )
         body.append(
             _render_table(
@@ -293,6 +294,7 @@ def render_lunar_section(
                     ("Max |Δr| [m]", True),
                     ("Max |Δv| [m/s]", True),
                     ("Max |Δθ| [deg]", True),
+                    ("Max |Δω| [deg/s]", True),
                     ("Sensor |Δr| [m]", True),
                     ("RTF", True),
                 ],

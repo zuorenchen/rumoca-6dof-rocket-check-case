@@ -186,6 +186,15 @@ jobs:
 
       - uses: ./.github/actions/setup-ci
 
+      - name: Cache NASA NESC 2023 Lunar sim_07 reference CSVs
+        uses: actions/cache@v4
+        with:
+          path: reference/lunar/data
+          key: lunar-ref-v1
+
+      - name: Fetch lunar sim_07 reference CSVs
+        run: make lunar-fetch
+
       - name: Run all 17 lunar check-cases and generate plots
         run: |
           python3 -m sim.py.run_lunar
