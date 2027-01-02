@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 
 import matplotlib
@@ -12,16 +11,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from sim.py.hl20_appf import run_all_appf_overlays
-
-REF_IMAGES_DIR = Path(__file__).resolve().parent / "ref_images"
-APPF_SCANS = (
-    ("appf_f04", "hl20_appf_f04_velocities.png"),
-    ("appf_f05", "hl20_appf_f05_flow_angles.png"),
-    ("appf_f07", "hl20_appf_f07_euler_angles.png"),
-    ("appf_f09", "hl20_appf_f09_angular_rates.png"),
-    ("appf_f20", "hl20_appf_f20_fcs_commands.png"),
-    ("appf_f21", "hl20_appf_f21_surface_pos.png"),
-)
 
 
 def generate_reentry_plots(results_dir: Path, fig_dir: Path) -> dict[str, str]:
@@ -121,15 +110,7 @@ def generate_reentry_plots(results_dir: Path, fig_dir: Path) -> dict[str, str]:
     plt.close(fig)
     out["glide"] = p3.name
 
-    # 4) Public-domain NASA TM-107580 Appendix F visual reference scans (no digitization)
-    for key, fname in APPF_SCANS:
-        src = REF_IMAGES_DIR / fname
-        if src.exists():
-            dst = fig_dir / fname
-            shutil.copy2(src, dst)
-            out[key] = dst.name
-
-    # 5) TM-107580 Appendix F Trim Cases 0, 2, and 4 scan-overlay plots (pure NASA validation)
+    # 4) All 12 TM-107580 Appendix F scan-overlay plots (Pitch, Roll, Yaw, SB × Trim 0, 2, 4)
     appf_res = run_all_appf_overlays(fig_dir=fig_dir)
     for key, info in appf_res.items():
         if info.get("plot"):

@@ -47,6 +47,7 @@ def run_static_shots(
     rows = []
     max_err = 0.0
     max_ratio = 0.0
+    max_err_by_coeff = {k: 0.0 for k in out_keys}
     all_pass = True
     for sh in shots:
         inp = [sh["inputs"][k] for k in in_keys]
@@ -57,11 +58,20 @@ def run_static_shots(
             tol = float(tol_override) if tol_override is not None else float(sh["tol"][k])
             errs[k] = e
             max_err = max(max_err, e)
+            max_err_by_coeff[k] = max(max_err_by_coeff[k], e)
             max_ratio = max(max_ratio, e / tol)
             if e > tol:
                 all_pass = False
         rows.append({"index": sh["index"], "name": sh["name"], "max_err": max(errs.values()), "errs": errs})
-    return {"n_shots": len(shots), "n_checks": len(shots) * 6, "max_err": max_err, "max_tol_ratio": max_ratio, "all_pass": all_pass, "rows": rows}
+    return {
+        "n_shots": len(shots),
+        "n_checks": len(shots) * 6,
+        "max_err": max_err,
+        "max_err_by_coeff": max_err_by_coeff,
+        "max_tol_ratio": max_ratio,
+        "all_pass": all_pass,
+        "rows": rows,
+    }
 
 
 def _simulate_rk4(
