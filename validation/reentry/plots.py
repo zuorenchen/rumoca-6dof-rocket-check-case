@@ -11,7 +11,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from sim.py.hl20_trim0_dyad import run_trim0_vs_dyad
+from sim.py.hl20_appf import run_all_appf_overlays
 
 REF_IMAGES_DIR = Path(__file__).resolve().parent / "ref_images"
 APPF_SCANS = (
@@ -129,13 +129,11 @@ def generate_reentry_plots(results_dir: Path, fig_dir: Path) -> dict[str, str]:
             shutil.copy2(src, dst)
             out[key] = dst.name
 
-    # 5) Trim Case 0 aft pitch-pulse comparison vs DyadLang/HL20Demo + NASA scan overlay
-    p4 = fig_dir / "hl20_trim0_vs_dyad.png"
-    p5 = fig_dir / "hl20_appf_overlay.png"
-    run_trim0_vs_dyad(plot_out=p4, overlay_out=p5)
-    out["trim0_vs_dyad"] = p4.name
-    if p5.exists():
-        out["appf_overlay"] = p5.name
+    # 5) TM-107580 Appendix F Trim Cases 0, 2, and 4 scan-overlay plots (pure NASA validation)
+    appf_res = run_all_appf_overlays(fig_dir=fig_dir)
+    for key, info in appf_res.items():
+        if info.get("plot"):
+            out[f"appf_overlay_{key}"] = str(info["plot"])
     return out
 
 

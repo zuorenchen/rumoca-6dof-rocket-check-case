@@ -288,8 +288,9 @@ def run_hl20_dyad_benchmark(
     glide_wall_s = time.perf_counter() - t0
     glide_sim_s = float(glide_hist["t"][-1])
 
-    # 6) Trim Case 0 aft pitch-pulse cross-simulator check vs DyadLang/HL20Demo
-    trim0_dyad = run_trim0_vs_dyad(plot_out=None)
+    # 6) Trim Case 0 aft pitch-pulse cross-simulator check vs DyadLang/HL20Demo (example plot)
+    trim0_plot = plot_out.parent / "hl20_trim0_vs_dyad.png"
+    trim0_dyad = run_trim0_vs_dyad(plot_out=trim0_plot)
     t0_errs = trim0_dyad["errors"]
 
     hl20_c = BUILD_DIR / "c_unified_hl20" / "RocketModel_Plant_RigidBody6DOF_HL20_ode.c"
@@ -321,10 +322,10 @@ def run_hl20_dyad_benchmark(
             "hl20_aero_so_bytes": aero_so.stat().st_size if aero_so.exists() else 0,
         },
         "dyad_ci_blocked_reason": (
-            "DyadLang/HL20Demo/.github/workflows/CI.yml requires a self-hosted runner, "
-            "JULIA_PKG_SERVER=internal.juliahub.com, custom Juliaup channel dyad-3.6.0, "
-            "and secrets.JULIAHUB_TOKEN_ENCODED. Four required deps (BlockComponents, "
-            "DyadInterface, DyadData, DyadEcosystemDependencies) return HTTP 404 in Julia's public General registry."
+            "Although DyadLang/BlockComponents and DyadLang/DyadData.jl are public on GitHub, "
+            "DyadInterface and DyadEcosystemDependencies are private (HTTP 404 in Julia's General registry "
+            "and not in DyadCommunityRegistry). HL20Demo/.github/workflows/CI.yml requires a self-hosted "
+            "runner, internal.juliahub.com, custom Juliaup channel dyad-3.6.0, and secrets.JULIAHUB_TOKEN_ENCODED."
         ),
         "comparison_matrix": [
             {

@@ -82,7 +82,8 @@ def test_hl20_full_suite_pulses_and_entry_glide(tmp_path: Path):
     assert (tmp_path / "hl20_summary.json").exists()
     data = json.loads((tmp_path / "hl20_summary.json").read_text())
     assert data["static_shots"]["n_shots"] == 24
-    assert "trim0_vs_dyad" in data
+    assert set(data["appf_overlays"]) == {"trim0", "trim2", "trim4"}
+    assert all(v["all_finite"] for v in data["appf_overlays"].values())
 
 
 def test_hl20_appendix_f_ref_images_exist():
@@ -99,24 +100,19 @@ def test_hl20_appendix_f_ref_images_exist():
         assert p.exists() and p.stat().st_size > 10_000
     ov_dir = ref_dir / "overlays"
     assert (ov_dir / "meta.json").exists()
-    for fname in (
-        "overlay_f05_alpha.png",
-        "overlay_f09_q.png",
-        "overlay_f20_decmd.png",
-        "overlay_f21_dle.png",
-    ):
+    meta = json.loads((ov_dir / "meta.json").read_text())
+    assert len(meta) == 12
+    for fname in meta:
         assert (ov_dir / fname).exists()
 
 
-def test_hl20_trim0_vs_dyad_matches_snapshot(tmp_path: Path):
+def test_hl20_trim0_vs_dyad_matches_snapshot():
     from sim.py.hl20_trim0_dyad import run_trim0_vs_dyad
 
-    ov_png = tmp_path / "hl20_appf_overlay.png"
-    res = run_trim0_vs_dyad(plot_out=None, overlay_out=ov_png)
+    res = run_trim0_vs_dyad(plot_out=None)
     errs = res["errors"]
     assert errs["alpha_deg"]["rmse"] < 0.08
     assert errs["q_deg_s"]["rmse"] < 0.12
     assert errs["de_cmd_deg"]["rmse"] < 0.35
     assert errs["dle_deg"]["rmse"] < 0.35
     assert errs["nz_g"]["rmse"] < 0.02
-    assert ov_png.exists() and ov_png.stat().st_size > 20_000

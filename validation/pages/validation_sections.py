@@ -320,137 +320,168 @@ def render_reentry_section(
     has_plot: Callable[[str], bool],
 ) -> list[str]:
     body = ['<h2 id="val-reentry">4. Reentry Check-Cases (NASA HL-20, TM-107580)</h2>']
-    if isinstance(hl20, dict) and hl20.get("static_shots"):
-        ss = hl20["static_shots"]
-        g = hl20.get("entry_glide", {})
-        body.append(
-            f'<p class="note">Executed on the lean 13-state hybrid <code>unified_hl20</code> build '
-            f'(<code>enable_hl20_aero = true</code>) coupled with the exact C99 DAVE-ML evaluator '
-            f'(<code>HL20_aero.dml</code> Mod K, <code>{ss.get("n_checks", 144)}</code> checks across '
-            f'<code>{ss.get("n_shots", 24)}</code> NASA staticShots, max |ΔC| = '
-            f'<code>{_fmt(ss.get("max_err"), ".3e")}</code> vs tol <code>1.0e-6</code>; '
-            f'<code>8.7e-18</code> vs DAVE-ML internalValues). '
-            f'Continuous glide: M <code>{_fmt(g.get("mach_start"), ".2f")} → {_fmt(g.get("mach_end"), ".2f")}</code>, '
-            f'alt <code>{_fmt(g.get("alt_start_m", 0) / 1000.0 if g.get("alt_start_m") else None, ".1f")} → '
-            f'{_fmt(g.get("alt_end_m", 0) / 1000.0 if g.get("alt_end_m") else None, ".1f")} km</code>, '
-            f'α ∈ [<code>{_fmt(g.get("min_alpha_deg"), ".1f")}°</code>, <code>{_fmt(g.get("max_alpha_deg"), ".1f")}°</code>].</p>'
-        )
-        trims = hl20.get("trim_envelope") or []
-        if trims:
-            rows = []
-            for r in trims:
-                rows.append([
-                    (_fmt(r.get("mach"), ".2f"), True),
-                    (_fmt(r.get("alt_m"), ".0f"), True),
-                    (_fmt(r.get("alpha_deg"), ".2f"), True),
-                    (_fmt(r.get("de_deg"), ".2f"), True),
-                    (_fmt(r.get("dbfu_deg"), ".2f"), True),
-                    (_fmt(r.get("gamma_deg"), ".2f"), True),
-                    (_fmt(r.get("L_over_D"), ".2f"), True),
-                    (_fmt(r.get("qdot_rad_s2"), ".2e"), True),
-                ])
-            body.append(
-                _render_table(
-                    [
-                        ("Mach", True),
-                        ("Alt [m]", True),
-                        ("α [deg]", True),
-                        ("δ_wf [deg]", True),
-                        ("δ_bfu [deg]", True),
-                        ("γ [deg]", True),
-                        ("L/D", True),
-                        ("q̇ [rad/s²]", True),
-                    ],
-                    rows,
-                )
-            )
-        if has_plot("plots/hl20_static_and_trim.png"):
-            body.append(_figure("plots/hl20_static_and_trim.png", "HL-20 static shots and trim", "24 DAVE-ML staticShot residuals, trimmed 1-g L/D envelope, and elevon/upper-flap trim deflections."))
-        if has_plot("plots/hl20_pitch_pulses.png"):
-            body.append(_figure("plots/hl20_pitch_pulses.png", "HL-20 pitch pulse responses", "Closed-loop 1-s pitch-stick pulse responses at Mach 0.8 (AFT), 2.0 (FWD), and 4.0 (AFT)."))
-        if has_plot("plots/hl20_appf_overlay.png"):
-            body.append(
-                '<h3>NASA TM-107580 Appendix F Scan Overlay (Trim Case 0: 300 KEAS, 10,000 ft)</h3>'
-                '<p class="note">Deskewed, tick-calibrated crops of the original Dec 1991 NASA TM-107580 scans '
-                'rendered directly behind Matplotlib curves via <code>ax.imshow(..., extent=..., zorder=0)</code>. '
-                'Blue = Rumoca <code>unified_hl20</code>; dashed orange = <code>DyadLang/HL20Demo</code> snapshot; '
-                'gray background = 1991 NASA scan.</p>'
-            )
-            body.append(
-                _figure(
-                    "plots/hl20_appf_overlay.png",
-                    "HL-20 Appendix F scan overlay",
-                    "Trim Case 0 aft pitch stick pulse (t ∈ [1, 2] s): α over F-5, q over F-9, δ_e,cmd over F-20, and δ_wf,L over F-21.",
-                )
-            )
-        appf_items = [
-            ("plots/hl20_appf_f04_velocities.png", "NASA TM-107580 Appendix F-4", "Appendix F-4: Velocities &amp; dynamic pressure (IAS, QBAR, VTOTALI, MACH)."),
-            ("plots/hl20_appf_f05_flow_angles.png", "NASA TM-107580 Appendix F-5", "Appendix F-5: Flow &amp; flight-path angles (ALPDEG peak ~6.40°, BETADEG, GAMMAD, TKANG)."),
-            ("plots/hl20_appf_f07_euler_angles.png", "NASA TM-107580 Appendix F-7", "Appendix F-7: Euler angles (ALT, PHID, THETAD, PSID)."),
-            ("plots/hl20_appf_f09_angular_rates.png", "NASA TM-107580 Appendix F-9", "Appendix F-9: Body-axis angular rates (QDEG peak ~1.28°/s, trough ~−0.60°/s)."),
-            ("plots/hl20_appf_f20_fcs_commands.png", "NASA TM-107580 Appendix F-20", "Appendix F-20: FCS surface commands (DECMD drop ~4.0°, t=2 s spike ~5.95°, DSBCMD)."),
-            ("plots/hl20_appf_f21_surface_pos.png", "NASA TM-107580 Appendix F-21", "Appendix F-21: Surface positions (DLE, DRE, DLRDEG, DLGPCT; DLE spike ~5.55° at t=2.12 s)."),
-        ]
-        present_appf = [item for item in appf_items if has_plot(item[0])]
-        if present_appf:
-            body.append(
-                '<h3>Full-Page NASA TM-107580 Appendix F Reference Scans</h3>'
-                '<p class="note">Public-domain scanned pages from NASA TM-107580 (Dec 1991, Trim Case 0 aft pitch stick pulse; click any scan for full resolution).</p>'
-            )
-            body.append('<div class="fig-grid-3">' + "".join(_figure(src, alt, cap) for src, alt, cap in present_appf) + "</div>")
-        t0d = hl20.get("trim0_vs_dyad")
-        if isinstance(t0d, dict) and t0d.get("errors"):
-            errs = t0d["errors"]
-            body.append(
-                '<h3>Trim Case 0 Cross-Simulator Check: Rumoca vs. DyadLang/HL20Demo</h3>'
-                '<p class="note">Closed-loop 10 s aft pitch stick pulse (<code>t ∈ [1, 2] s</code>, '
-                '<code>300 KEAS, 10,000 ft</code>) running TM-107580 Sec. 4.1 <code>PitchControl</code> + '
-                '<code>SpeedControl</code> + <code>HL20Mixer</code> on Rumoca <code>unified_hl20</code> vs. the '
-                'checked-in <code>TestHL20FullSystem_pitchpulse_sig0..4.ref</code> snapshots from '
-                '<a href="https://github.com/DyadLang/HL20Demo"><code>DyadLang/HL20Demo</code></a> '
-                '(no <code>LICENSE</code> file published on <code>DyadLang/HL20Demo</code> or '
-                '<code>DyadLang/DyadDemos</code> — all rights reserved by default; excluded from MIT). '
-                'Note: Rumoca&rsquo;s peak α (<code>6.39°</code>), q (<code>+1.30/−0.62°/s</code>), and '
-                'δ<sub>e,cmd</sub> spike at <code>t=2 s</code> (<code>5.93°</code>) also align closely with '
-                'the scanned 1991 NASA TM-107580 F-5/F-9/F-20 pages above.</p>'
-            )
-            chan_labels = [
-                ("alpha_deg", "α [deg]", ".4f"),
-                ("q_deg_s", "q [deg/s]", ".4f"),
-                ("de_cmd_deg", "δ_e,cmd [deg]", ".4f"),
-                ("dle_deg", "δ_wf,L [deg]", ".4f"),
-                ("nz_g", "n_z [g]", ".4f"),
-            ]
-            d_rows = [
-                [
-                    (lbl, False),
-                    (_fmt(errs.get(key, {}).get("rmse"), fmt), True),
-                    (_fmt(errs.get(key, {}).get("max_abs"), fmt), True),
-                ]
-                for key, lbl, fmt in chan_labels
-            ]
-            body.append(
-                _render_table(
-                    [("Signal", False), ("RMSE vs. Dyad", True), ("Max |Δ| vs. Dyad", True)],
-                    d_rows,
-                )
-            )
-            if has_plot("plots/hl20_trim0_vs_dyad.png"):
-                body.append(
-                    _figure(
-                        "plots/hl20_trim0_vs_dyad.png",
-                        "HL-20 Trim Case 0 vs DyadLang/HL20Demo",
-                        "Direct 5-channel comparison of Rumoca unified_hl20 against DyadLang/HL20Demo TestHL20FullSystem_pitchpulse snapshots (t ∈ [0, 10] s).",
-                    )
-                )
-        if has_plot("plots/hl20_entry_glide.png"):
-            body.append(_figure("plots/hl20_entry_glide.png", "HL-20 reentry glide", "Continuous Mach 4.0 → 0.56 reentry glide on unified_hl20 with trim-scheduled FCS."))
-    else:
+    if not (isinstance(hl20, dict) and hl20.get("static_shots")):
         body.append(
             '<div class="placeholder-card">'
             'Validation metrics for the <strong>NASA HL-20 Lifting Body</strong> '
             '(<code>NASA-TM-107580</code>) are generated in the <code>reentry-validation</code> CI job.'
             '</div>'
+        )
+        return body
+
+    ss = hl20["static_shots"]
+    g = hl20.get("entry_glide", {})
+    trims = hl20.get("trim_envelope") or []
+    appf = hl20.get("appf_overlays") or {}
+    body.append(
+        '<p class="note">'
+        f'<strong>Static Aero:</strong> <code>{ss.get("n_checks", 144)}</code> checks '
+        f'(<code>{ss.get("n_shots", 24)}</code> DAVE-ML Mod K staticShots), '
+        f'max |ΔC| = <code>{_fmt(ss.get("max_err"), ".3e")}</code> (tol <code>1.0e-6</code>) &middot; '
+        f'<strong>Trim Envelope:</strong> <code>{len(trims)}</code> points (M 0.3–4.0) &middot; '
+        f'<strong>Appendix F Overlays:</strong> <code>{len(appf)}</code> pitch-pulse regimes '
+        '(Subsonic / Mach 2 / Mach 4) &middot; '
+        f'<strong>Glide:</strong> M <code>{_fmt(g.get("mach_start"), ".2f")} → {_fmt(g.get("mach_end"), ".2f")}</code> '
+        f'(<code>{_fmt(g.get("alt_start_m", 0) / 1000.0 if g.get("alt_start_m") else None, ".1f")} → '
+        f'{_fmt(g.get("alt_end_m", 0) / 1000.0 if g.get("alt_end_m") else None, ".1f")} km</code>, '
+        f'α ∈ [<code>{_fmt(g.get("min_alpha_deg"), ".1f")}°</code>, <code>{_fmt(g.get("max_alpha_deg"), ".1f")}°</code>]).'
+        '</p>'
+    )
+
+    body.append('<h3>4.1 Static Aerodynamics &amp; 1-g Trim Envelope</h3>')
+    if trims:
+        rows = [
+            [
+                (_fmt(r.get("mach"), ".2f"), True),
+                (_fmt(r.get("alt_m"), ".0f"), True),
+                (_fmt(r.get("alpha_deg"), ".2f"), True),
+                (_fmt(r.get("de_deg"), ".2f"), True),
+                (_fmt(r.get("dbfu_deg"), ".2f"), True),
+                (_fmt(r.get("gamma_deg"), ".2f"), True),
+                (_fmt(r.get("L_over_D"), ".2f"), True),
+                (_fmt(r.get("qdot_rad_s2"), ".2e"), True),
+            ]
+            for r in trims
+        ]
+        body.append(
+            _render_table(
+                [
+                    ("Mach", True),
+                    ("Alt [m]", True),
+                    ("α [deg]", True),
+                    ("δ_wf [deg]", True),
+                    ("δ_bfu [deg]", True),
+                    ("γ [deg]", True),
+                    ("L/D", True),
+                    ("q̇ [rad/s²]", True),
+                ],
+                rows,
+            )
+        )
+    if has_plot("plots/hl20_static_and_trim.png"):
+        body.append(
+            _figure(
+                "plots/hl20_static_and_trim.png",
+                "HL-20 static shots and trim",
+                "24 DAVE-ML staticShot residuals, trimmed 1-g L/D envelope, and elevon/upper-flap trim deflections.",
+            )
+        )
+
+    body.append('<h3>4.2 Dynamic Check-Cases — NASA TM-107580 Appendix F Overlays</h3>')
+    body.append(
+        '<p class="note">Deskewed, tick-calibrated crops from the original Dec 1991 NASA TM-107580 PDF '
+        '(extracted via <code>tools/extract_hl20_appf.py</code>) rendered directly behind Rumoca '
+        '<code>unified_hl20</code> curves (blue) across all three longitudinal pitch-pulse regimes '
+        '(1 s stick pulse, <code>t ∈ [1, 2] s</code>). Note: Appendix F index <code>F-1</code> lists '
+        'Trim Case 4 at <code>105,000 ft</code>, while plot headers <code>F-163..F-182</code> run at '
+        '<code>104,000 ft</code>.</p>'
+    )
+    if appf:
+        appf_rows = [
+            [
+                (f"<strong>{_esc(k.upper())}</strong>", False),
+                (_fmt(v.get("mach0"), ".3f"), True),
+                (_fmt(v.get("alt0_m"), ".0f"), True),
+                (_fmt(v.get("alpha0_deg"), ".2f"), True),
+                (_fmt(v.get("alpha_peak_deg"), ".2f"), True),
+                (_fmt(v.get("q_peak_deg_s"), ".2f", signed=True), True),
+                (_fmt(v.get("de0_deg"), ".2f"), True),
+                (_fmt_ms_auto(v.get("wall_s", 0.0) * 1e3), True),
+                (_fmt_rtf(v.get("rtf")), True),
+            ]
+            for k, v in appf.items()
+        ]
+        body.append(
+            _render_table(
+                [
+                    ("Case", False),
+                    ("Mach₀", True),
+                    ("Alt₀ [m]", True),
+                    ("α₀ [deg]", True),
+                    ("α_peak [deg]", True),
+                    ("q_peak [deg/s]", True),
+                    ("δ_e,0 [deg]", True),
+                    ("Wall", True),
+                    ("RTF", True),
+                ],
+                appf_rows,
+            )
+        )
+
+    overlay_gallery = [
+        (
+            "plots/hl20_appf_overlay_trim0.png",
+            "TM-107580 Appendix F Trim Case 0 overlay",
+            "Trim Case 0 (300 KEAS, 10,000 ft, AFT pitch pulse): α vs F-5, q vs F-9, δ_e,cmd vs F-20, δ_wf,L vs F-21.",
+        ),
+        (
+            "plots/hl20_appf_overlay_trim2.png",
+            "TM-107580 Appendix F Trim Case 2 overlay",
+            "Trim Case 2 (Mach 2.0, 58,700 ft, FWD pitch pulse): α vs F-85, q vs F-89, δ_e,cmd vs F-100, δ_wf,L vs F-101.",
+        ),
+        (
+            "plots/hl20_appf_overlay_trim4.png",
+            "TM-107580 Appendix F Trim Case 4 overlay",
+            "Trim Case 4 (Mach 4.0, 104,000 ft, AFT pitch pulse): α vs F-165, q vs F-169, δ_e,cmd vs F-180, δ_wf,L vs F-181.",
+        ),
+    ]
+    for src, alt, cap in overlay_gallery:
+        if has_plot(src):
+            body.append(_figure(src, alt, cap))
+
+    appf_scans = [
+        ("plots/hl20_appf_f04_velocities.png", "NASA TM-107580 F-4", "F-4: IAS, QBAR, VTOTALI, MACH"),
+        ("plots/hl20_appf_f05_flow_angles.png", "NASA TM-107580 F-5", "F-5: ALPDEG, BETADEG, GAMMAD, TKANG"),
+        ("plots/hl20_appf_f07_euler_angles.png", "NASA TM-107580 F-7", "F-7: ALT, PHID, THETAD, PSID"),
+        ("plots/hl20_appf_f09_angular_rates.png", "NASA TM-107580 F-9", "F-9: PDEG, QDEG, RDEG"),
+        ("plots/hl20_appf_f20_fcs_commands.png", "NASA TM-107580 F-20", "F-20: DECMD, DACMD, DRCMD, DSBCMD"),
+        ("plots/hl20_appf_f21_surface_pos.png", "NASA TM-107580 F-21", "F-21: DLE, DRE, DLRDEG, DLGPCT"),
+    ]
+    present_scans = [item for item in appf_scans if has_plot(item[0])]
+    if present_scans:
+        body.append(
+            '<details><summary><strong>Raw full-page Trim Case 0 reference scans (6 pages)</strong></summary>'
+            '<div class="fig-grid-3">'
+            + "".join(_figure(src, alt, cap) for src, alt, cap in present_scans)
+            + '</div></details>'
+        )
+
+    body.append('<h3>4.3 Continuous Supersonic-to-Subsonic Reentry Glide</h3>')
+    if has_plot("plots/hl20_pitch_pulses.png"):
+        body.append(
+            _figure(
+                "plots/hl20_pitch_pulses.png",
+                "HL-20 pitch pulse summary",
+                "Closed-loop 1-s pitch-stick pulse responses on unified_hl20 at M = 0.8 (AFT), 2.0 (FWD), and 4.0 (AFT) using the repository FCS.",
+            )
+        )
+    if has_plot("plots/hl20_entry_glide.png"):
+        body.append(
+            _figure(
+                "plots/hl20_entry_glide.png",
+                "HL-20 reentry glide",
+                "Continuous Mach 4.0 → 0.56 reentry glide on unified_hl20 with trim-scheduled FCS.",
+            )
         )
     return body
 

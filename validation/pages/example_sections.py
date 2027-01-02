@@ -515,52 +515,92 @@ def render_hl20_benchmark_section(
     has_plot: Callable[[str], bool],
 ) -> list[str]:
     body = ['<h2 id="hl20-dyad">6. HL-20 Benchmark: Rumoca vs. JuliaHub Dyad</h2>']
-    if isinstance(hl20_bench, dict) and hl20_bench.get("comparison_matrix"):
-        blog_url = _esc(str(hl20_bench.get("dyad_blog_url", "")))
-        demo_url = _esc(str(hl20_bench.get("dyad_demo_url", "")))
-        repo_url = _esc(str(hl20_bench.get("dyad_repo_url", "https://github.com/DyadLang/HL20Demo")))
-        ci_note = _esc(str(hl20_bench.get("dyad_ci_blocked_reason", "")))
+    if not (isinstance(hl20_bench, dict) and hl20_bench.get("comparison_matrix")):
         body.append(
-            f'<p class="note">Quantitative comparison of <code>unified_hl20</code> + C99 '
-            f'<code>libhl20_aero.so</code> (measured in CI) against published numbers from '
-            f'<a href="{repo_url}"><code>DyadLang/HL20Demo</code></a> '
-            f'(<code>docs/trim-rodas5p-validation.md</code>, Dyad 3.6.0 / Julia 1.13.4, 2026-12-27; '
-            f'no <code>LICENSE</code> file published). '
-            f'<strong>Why Dyad is not executed in this CI pipeline:</strong> '
-            f'{ci_note or "Required Dyad packages are hosted in JuliaHub’s private registry."} '
-            f'For the NASA TM-107580 Appendix F scan overlays and Trim Case 0 curves, '
-            f'see <a href="#val-reentry">Section 4 (Reentry Check-Cases)</a>.</p>'
+            '<p class="note">Run <code>make hl20-benchmark</code> to generate '
+            '<code>results/hl20_dyad_benchmark.json</code> and comparison plots.</p>'
         )
-        rows = [
+        return body
+
+    repo_url = _esc(str(hl20_bench.get("dyad_repo_url", "https://github.com/DyadLang/HL20Demo")))
+    ci_note = _esc(str(hl20_bench.get("dyad_ci_blocked_reason", "")))
+    body.append(
+        f'<p class="note">Side-by-side numbers comparing Rumoca <code>unified_hl20</code> + '
+        f'<code>libhl20_aero.so</code> (measured in CI) against published metrics and checked-in snapshots from '
+        f'<a href="{repo_url}"><code>DyadLang/HL20Demo</code></a> '
+        f'(<code>docs/trim-rodas5p-validation.md</code>, Dyad 3.6.0 / Julia 1.13.4, 2026-12-27). '
+        f'<strong>License:</strong> no <code>LICENSE</code> file is published on <code>DyadLang/HL20Demo</code> '
+        f'or <code>DyadLang/DyadDemos</code> (all rights reserved by default; excluded from this repo&rsquo;s MIT license). '
+        f'<strong>CI status:</strong> {ci_note}</p>'
+    )
+
+    body.append('<h3>6.1 Performance &amp; Accuracy Comparison</h3>')
+    rows = [
+        [
+            (f"<strong>{_esc(r['dimension'])}</strong>", False),
+            (_esc(r["rumoca"]), False),
+            (_esc(r["dyad"]), False),
+        ]
+        for r in hl20_bench["comparison_matrix"]
+    ]
+    body.append(
+        _render_table(
             [
-                (f"<strong>{_esc(r['dimension'])}</strong>", False),
-                (_esc(r["rumoca"]), False),
-                (_esc(r["dyad"]), False),
+                ("Metric", False),
+                ("Rumoca (Measured in CI)", False),
+                ("DyadLang/HL20Demo (Published / Snapshot)", False),
+            ],
+            rows,
+        )
+    )
+    if has_plot("plots/hl20_dyad_benchmark.png"):
+        body.append(
+            _figure(
+                "plots/hl20_dyad_benchmark.png",
+                "Rumoca HL-20 benchmark",
+                "Measured C99 kernel throughput, closed-loop 50 Hz RK4 real-time factors, and artifact footprint for unified_hl20 + libhl20_aero.so.",
+            )
+        )
+
+    t0d = hl20_bench.get("trim0_vs_dyad")
+    if isinstance(t0d, dict) and t0d.get("errors"):
+        errs = t0d["errors"]
+        body.append('<h3>6.2 Trim Case 0 Trajectory Residual vs. DyadLang/HL20Demo Snapshot</h3>')
+        body.append(
+            '<p class="note">10 s aft pitch stick pulse (<code>300 KEAS, 10,000 ft</code>, <code>t ∈ [1, 2] s</code>) '
+            'comparing Rumoca <code>unified_hl20</code> against '
+            '<code>TestHL20FullSystem_pitchpulse_sig0..4.ref</code> (checked-in snapshot; wall time not published). '
+            'For overlay plots against the original 1991 NASA TM-107580 scans, see '
+            '<a href="#val-reentry">Section 4.2</a>.</p>'
+        )
+        chan_labels = [
+            ("alpha_deg", "α [deg]", ".4f"),
+            ("q_deg_s", "q [deg/s]", ".4f"),
+            ("de_cmd_deg", "δ_e,cmd [deg]", ".4f"),
+            ("dle_deg", "δ_wf,L [deg]", ".4f"),
+            ("nz_g", "n_z [g]", ".4f"),
+        ]
+        d_rows = [
+            [
+                (lbl, False),
+                (_fmt(errs.get(key, {}).get("rmse"), fmt), True),
+                (_fmt(errs.get(key, {}).get("max_abs"), fmt), True),
             ]
-            for r in hl20_bench["comparison_matrix"]
+            for key, lbl, fmt in chan_labels
         ]
         body.append(
             _render_table(
-                [
-                    ("Metric", False),
-                    ("Rumoca (Measured in CI)", False),
-                    ("DyadLang/HL20Demo (Published / Snapshot)", False),
-                ],
-                rows,
+                [("Signal", False), ("RMSE vs. Dyad", True), ("Max |Δ| vs. Dyad", True)],
+                d_rows,
             )
         )
-        if has_plot("plots/hl20_dyad_benchmark.png"):
+        if has_plot("plots/hl20_trim0_vs_dyad.png"):
             body.append(
                 _figure(
-                    "plots/hl20_dyad_benchmark.png",
-                    "Rumoca HL-20 benchmark",
-                    "Measured C99 kernel throughput, closed-loop 50 Hz RK4 real-time factors, and artifact footprint for unified_hl20 + libhl20_aero.so.",
+                    "plots/hl20_trim0_vs_dyad.png",
+                    "HL-20 Trim Case 0 vs DyadLang/HL20Demo",
+                    "5-channel comparison of Rumoca unified_hl20 against DyadLang/HL20Demo TestHL20FullSystem_pitchpulse snapshots (t ∈ [0, 10] s).",
                 )
             )
-    else:
-        body.append(
-            '<p class="note">Run <code>make hl20-benchmark</code> to generate '
-            '<code>results/hl20_dyad_benchmark.json</code> and comparison plot.</p>'
-        )
     return body
 
