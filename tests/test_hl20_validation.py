@@ -39,6 +39,8 @@ def test_hl20_static_shots_24_pass():
     assert res["n_checks"] == 144
     assert res["all_pass"] is True
     assert res["max_err"] < 1e-7
+    assert set(res["max_err_by_coeff"]) == {"CL", "CD", "CY", "CR", "CM", "CN"}
+    assert all(v < 1e-7 for v in res["max_err_by_coeff"].values())
 
 
 @pytest.mark.parametrize(
@@ -82,28 +84,25 @@ def test_hl20_full_suite_pulses_and_entry_glide(tmp_path: Path):
     assert (tmp_path / "hl20_summary.json").exists()
     data = json.loads((tmp_path / "hl20_summary.json").read_text())
     assert data["static_shots"]["n_shots"] == 24
-    assert set(data["appf_overlays"]) == {"trim0", "trim2", "trim4"}
+    expected_appf = {
+        f"{t}_{m}"
+        for t in ("trim0", "trim2", "trim4")
+        for m in ("pitch", "roll", "yaw", "sb")
+    }
+    assert set(data["appf_overlays"]) == expected_appf
+    assert len(data["appf_overlays"]) == 12
     assert all(v["all_finite"] for v in data["appf_overlays"].values())
 
 
 def test_hl20_appendix_f_ref_images_exist():
     ref_dir = REPO_ROOT / "validation" / "reentry" / "ref_images"
-    for fname in (
-        "hl20_appf_f04_velocities.png",
-        "hl20_appf_f05_flow_angles.png",
-        "hl20_appf_f07_euler_angles.png",
-        "hl20_appf_f09_angular_rates.png",
-        "hl20_appf_f20_fcs_commands.png",
-        "hl20_appf_f21_surface_pos.png",
-    ):
-        p = ref_dir / fname
-        assert p.exists() and p.stat().st_size > 10_000
     ov_dir = ref_dir / "overlays"
     assert (ov_dir / "meta.json").exists()
     meta = json.loads((ov_dir / "meta.json").read_text())
-    assert len(meta) == 12
+    assert len(meta) == 48
     for fname in meta:
-        assert (ov_dir / fname).exists()
+        p = ov_dir / fname
+        assert p.exists() and p.stat().st_size > 1_000
 
 
 def test_hl20_trim0_vs_dyad_matches_snapshot():
@@ -116,3 +115,9 @@ def test_hl20_trim0_vs_dyad_matches_snapshot():
     assert errs["de_cmd_deg"]["rmse"] < 0.35
     assert errs["dle_deg"]["rmse"] < 0.35
     assert errs["nz_g"]["rmse"] < 0.02
+    en = res["errors_vs_nasa"]
+    assert set(en) == {"alpha_deg", "q_deg_s", "de_cmd_deg", "dle_deg"}
+    for ch in en.values():
+        assert set(ch) == {"rumoca_rmse", "rumoca_max", "dyad_rmse", "dyad_max"}
+        assert ch["rumoca_rmse"] < 0.4
+        assert ch["dyad_rmse"] < 0.4

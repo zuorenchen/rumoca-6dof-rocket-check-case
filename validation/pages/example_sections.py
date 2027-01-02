@@ -565,13 +565,17 @@ def render_hl20_benchmark_section(
     t0d = hl20_bench.get("trim0_vs_dyad")
     if isinstance(t0d, dict) and t0d.get("errors"):
         errs = t0d["errors"]
-        body.append('<h3>6.2 Trim Case 0 Trajectory Residual vs. DyadLang/HL20Demo Snapshot</h3>')
+        errs_nasa = t0d.get("errors_vs_nasa") or {}
+        body.append('<h3>6.2 Trim Case 0 Trajectory Residual vs. NASA TM-107580 &amp; DyadLang/HL20Demo</h3>')
         body.append(
             '<p class="note">10 s aft pitch stick pulse (<code>300 KEAS, 10,000 ft</code>, <code>t ∈ [1, 2] s</code>) '
-            'comparing Rumoca <code>unified_hl20</code> against '
-            '<code>TestHL20FullSystem_pitchpulse_sig0..4.ref</code> (checked-in snapshot; wall time not published). '
-            'For overlay plots against the original 1991 NASA TM-107580 scans, see '
-            '<a href="#val-reentry">Section 4.2</a>.</p>'
+            'comparing Rumoca <code>unified_hl20</code> and the checked-in <code>DyadLang/HL20Demo</code> snapshot '
+            '(<code>TestHL20FullSystem_pitchpulse_sig0..4.ref</code>; wall time not published) against the original '
+            '1991 NASA TM-107580 scans (<code>F-5</code>, <code>F-9</code>, <code>F-20</code>, <code>F-21</code>). '
+            '<strong>Note:</strong> NASA numerical time series are <em>optically digitized</em> from the deskewed PDF '
+            'scans via connected-component centerline tracing (no simulation prior); <code>n_z</code> has no single-panel '
+            'crop in the Appendix F overlay set. For all 12 Appendix F overlay cases, see the '
+            '<a href="hl20_appf/index.html">Appendix F Overlay Gallery</a>.</p>'
         )
         chan_labels = [
             ("alpha_deg", "α [deg]", ".4f"),
@@ -580,17 +584,26 @@ def render_hl20_benchmark_section(
             ("dle_deg", "δ_wf,L [deg]", ".4f"),
             ("nz_g", "n_z [g]", ".4f"),
         ]
-        d_rows = [
-            [
+        d_rows = []
+        for key, lbl, fmt in chan_labels:
+            en = errs_nasa.get(key)
+            r_nasa = f"{_fmt(en.get('rumoca_rmse'), fmt)} / {_fmt(en.get('rumoca_max'), fmt)}" if en else "—"
+            d_nasa = f"{_fmt(en.get('dyad_rmse'), fmt)} / {_fmt(en.get('dyad_max'), fmt)}" if en else "—"
+            r_dyad = f"{_fmt(errs.get(key, {}).get('rmse'), fmt)} / {_fmt(errs.get(key, {}).get('max_abs'), fmt)}"
+            d_rows.append([
                 (lbl, False),
-                (_fmt(errs.get(key, {}).get("rmse"), fmt), True),
-                (_fmt(errs.get(key, {}).get("max_abs"), fmt), True),
-            ]
-            for key, lbl, fmt in chan_labels
-        ]
+                (r_nasa, True),
+                (d_nasa, True),
+                (r_dyad, True),
+            ])
         body.append(
             _render_table(
-                [("Signal", False), ("RMSE vs. Dyad", True), ("Max |Δ| vs. Dyad", True)],
+                [
+                    ("Signal", False),
+                    ("Rumoca vs. NASA (RMSE / Max)", True),
+                    ("Dyad vs. NASA (RMSE / Max)", True),
+                    ("Rumoca vs. Dyad (RMSE / Max)", True),
+                ],
                 d_rows,
             )
         )
@@ -598,8 +611,8 @@ def render_hl20_benchmark_section(
             body.append(
                 _figure(
                     "plots/hl20_trim0_vs_dyad.png",
-                    "HL-20 Trim Case 0 vs DyadLang/HL20Demo",
-                    "5-channel comparison of Rumoca unified_hl20 against DyadLang/HL20Demo TestHL20FullSystem_pitchpulse snapshots (t ∈ [0, 10] s).",
+                    "HL-20 Trim Case 0: Rumoca vs Dyad vs NASA TM-107580",
+                    "3-trace overlay on deskewed 1991 NASA TM-107580 scans (t ∈ [0, 10] s): optically traced NASA curve (dotted black), DyadLang/HL20Demo snapshot (dashed orange), and Rumoca unified_hl20 (solid blue).",
                 )
             )
     return body

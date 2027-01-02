@@ -36,6 +36,7 @@ from validation.pages.validation_sections import (
     render_reentry_section,
     render_simupy_section,
 )
+from validation.pages.hl20_appf_gallery import _build_hl20_appf_gallery
 from validation.pages.simupy_gallery import _build_simupy_pages
 
 
@@ -81,6 +82,7 @@ def build_site(
     simupy_manifest = simupy_raw if isinstance(simupy_raw, list) else []
 
     case_ids = _build_simupy_pages(output_dir, simupy_manifest, nesc, has_plot) if simupy_manifest else []
+    _build_hl20_appf_gallery(output_dir, hl20, has_plot)
     simupy_set = set(case_ids)
 
     def case_link(cid: str) -> str:

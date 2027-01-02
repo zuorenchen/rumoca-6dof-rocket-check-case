@@ -339,8 +339,8 @@ def render_reentry_section(
         f'(<code>{ss.get("n_shots", 24)}</code> DAVE-ML Mod K staticShots), '
         f'max |ΔC| = <code>{_fmt(ss.get("max_err"), ".3e")}</code> (tol <code>1.0e-6</code>) &middot; '
         f'<strong>Trim Envelope:</strong> <code>{len(trims)}</code> points (M 0.3–4.0) &middot; '
-        f'<strong>Appendix F Overlays:</strong> <code>{len(appf)}</code> pitch-pulse regimes '
-        '(Subsonic / Mach 2 / Mach 4) &middot; '
+        f'<strong>Appendix F Overlays:</strong> <code>{len(appf)}</code> maneuvers '
+        '(Pitch, Roll, Yaw, Speedbrake &times; Subsonic / Mach 2 / Mach 4) &middot; '
         f'<strong>Glide:</strong> M <code>{_fmt(g.get("mach_start"), ".2f")} → {_fmt(g.get("mach_end"), ".2f")}</code> '
         f'(<code>{_fmt(g.get("alt_start_m", 0) / 1000.0 if g.get("alt_start_m") else None, ".1f")} → '
         f'{_fmt(g.get("alt_end_m", 0) / 1000.0 if g.get("alt_end_m") else None, ".1f")} km</code>, '
@@ -349,6 +349,31 @@ def render_reentry_section(
     )
 
     body.append('<h3>4.1 Static Aerodynamics &amp; 1-g Trim Envelope</h3>')
+    err_by_c = ss.get("max_err_by_coeff")
+    if isinstance(err_by_c, dict) and err_by_c:
+        coeff_labels = {
+            "CL": "C_L (Lift)",
+            "CD": "C_D (Drag)",
+            "CY": "C_Y (Sideforce)",
+            "CR": "C_l / C_R (Roll moment)",
+            "CM": "C_m (Pitch moment)",
+            "CN": "C_n (Yaw moment)",
+        }
+        c_rows = [
+            [
+                (f"<strong>{_esc(coeff_labels.get(k, k))}</strong>", False),
+                (_fmt(val, ".3e"), True),
+                ("1.000e-06", True),
+                ("PASS" if float(val) <= 1e-6 else "FAIL", False),
+            ]
+            for k, val in err_by_c.items()
+        ]
+        body.append(
+            _render_table(
+                [("Coefficient (24 Static Shots)", False), ("Max |ΔC|", True), ("NASA Tol", True), ("Status", False)],
+                c_rows,
+            )
+        )
     if trims:
         rows = [
             [
@@ -359,7 +384,9 @@ def render_reentry_section(
                 (_fmt(r.get("dbfu_deg"), ".2f"), True),
                 (_fmt(r.get("gamma_deg"), ".2f"), True),
                 (_fmt(r.get("L_over_D"), ".2f"), True),
+                (_fmt(abs(r["CM_cm"]) if isinstance(r.get("CM_cm"), (int, float)) else None, ".2e"), True),
                 (_fmt(r.get("qdot_rad_s2"), ".2e"), True),
+                (_fmt(r.get("residual_norm"), ".2e"), True),
             ]
             for r in trims
         ]
@@ -373,7 +400,9 @@ def render_reentry_section(
                     ("δ_bfu [deg]", True),
                     ("γ [deg]", True),
                     ("L/D", True),
+                    ("|C_m,cg|", True),
                     ("q̇ [rad/s²]", True),
+                    ("Res ‖f‖", True),
                 ],
                 rows,
             )
@@ -389,23 +418,25 @@ def render_reentry_section(
 
     body.append('<h3>4.2 Dynamic Check-Cases — NASA TM-107580 Appendix F Overlays</h3>')
     body.append(
-        '<p class="note">Deskewed, tick-calibrated crops from the original Dec 1991 NASA TM-107580 PDF '
+        '<p class="note">'
+        f'<a href="hl20_appf/index.html"><strong>Open full Appendix F overlay gallery ({len(appf)} cases, 48 calibrated panels)</strong></a> '
+        '&middot; Deskewed, tick-calibrated crops from the original Dec 1991 NASA TM-107580 PDF '
         '(extracted via <code>tools/extract_hl20_appf.py</code>) rendered directly behind Rumoca '
-        '<code>unified_hl20</code> curves (blue) across all three longitudinal pitch-pulse regimes '
-        '(1 s stick pulse, <code>t ∈ [1, 2] s</code>). Note: Appendix F index <code>F-1</code> lists '
-        'Trim Case 4 at <code>105,000 ft</code>, while plot headers <code>F-163..F-182</code> run at '
-        '<code>104,000 ft</code>.</p>'
+        '<code>unified_hl20</code> curves (blue) with the full 4-axis Sec. 4.1 + Appendix B-11 FCS. '
+        'Note: Appendix F index <code>F-1</code> lists Trim Case 4 at <code>105,000 ft</code>, while plot headers '
+        '<code>F-163..F-242</code> run at <code>104,000 ft</code>.</p>'
     )
     if appf:
         appf_rows = [
             [
-                (f"<strong>{_esc(k.upper())}</strong>", False),
+                (f'<a href="hl20_appf/index.html#{_esc(k)}"><code>{_esc(k)}</code></a>', False),
                 (_fmt(v.get("mach0"), ".3f"), True),
                 (_fmt(v.get("alt0_m"), ".0f"), True),
-                (_fmt(v.get("alpha0_deg"), ".2f"), True),
                 (_fmt(v.get("alpha_peak_deg"), ".2f"), True),
+                (_fmt(v.get("beta_peak_deg"), ".2f", signed=True), True),
+                (_fmt(v.get("p_peak_deg_s"), ".2f", signed=True), True),
                 (_fmt(v.get("q_peak_deg_s"), ".2f", signed=True), True),
-                (_fmt(v.get("de0_deg"), ".2f"), True),
+                (_fmt(v.get("r_peak_deg_s"), ".2f", signed=True), True),
                 (_fmt_ms_auto(v.get("wall_s", 0.0) * 1e3), True),
                 (_fmt_rtf(v.get("rtf")), True),
             ]
@@ -417,10 +448,11 @@ def render_reentry_section(
                     ("Case", False),
                     ("Mach₀", True),
                     ("Alt₀ [m]", True),
-                    ("α₀ [deg]", True),
-                    ("α_peak [deg]", True),
-                    ("q_peak [deg/s]", True),
-                    ("δ_e,0 [deg]", True),
+                    ("α_peak [°]", True),
+                    ("β_peak [°]", True),
+                    ("p_peak [°/s]", True),
+                    ("q_peak [°/s]", True),
+                    ("r_peak [°/s]", True),
                     ("Wall", True),
                     ("RTF", True),
                 ],
@@ -428,43 +460,26 @@ def render_reentry_section(
             )
         )
 
-    overlay_gallery = [
+    overlay_previews = [
         (
-            "plots/hl20_appf_overlay_trim0.png",
-            "TM-107580 Appendix F Trim Case 0 overlay",
-            "Trim Case 0 (300 KEAS, 10,000 ft, AFT pitch pulse): α vs F-5, q vs F-9, δ_e,cmd vs F-20, δ_wf,L vs F-21.",
+            "plots/hl20_appf_overlay_trim0_pitch.png",
+            "TM-107580 Appendix F Trim Case 0 pitch overlay",
+            "Trim Case 0 Pitch (300 KEAS, 10,000 ft, AFT pulse): α vs F-5, q vs F-9, δ_e,cmd vs F-20, δ_wf,L vs F-21.",
         ),
         (
-            "plots/hl20_appf_overlay_trim2.png",
-            "TM-107580 Appendix F Trim Case 2 overlay",
-            "Trim Case 2 (Mach 2.0, 58,700 ft, FWD pitch pulse): α vs F-85, q vs F-89, δ_e,cmd vs F-100, δ_wf,L vs F-101.",
+            "plots/hl20_appf_overlay_trim2_yaw.png",
+            "TM-107580 Appendix F Trim Case 2 yaw overlay",
+            "Trim Case 2 Yaw (Mach 2.0, 58,700 ft, pedal pulse, B-11 supersonic mixer): β, p (+81°/s roll coupling), r, δ_r,cmd.",
         ),
         (
-            "plots/hl20_appf_overlay_trim4.png",
-            "TM-107580 Appendix F Trim Case 4 overlay",
-            "Trim Case 4 (Mach 4.0, 104,000 ft, AFT pitch pulse): α vs F-165, q vs F-169, δ_e,cmd vs F-180, δ_wf,L vs F-181.",
+            "plots/hl20_appf_overlay_trim4_sb.png",
+            "TM-107580 Appendix F Trim Case 4 speedbrake overlay",
+            "Trim Case 4 Speedbrake (Mach 4.0, 104,000 ft, 60° SB pulse): α, q, δ_e,cmd, δ_bfl,L.",
         ),
     ]
-    for src, alt, cap in overlay_gallery:
+    for src, alt, cap in overlay_previews:
         if has_plot(src):
             body.append(_figure(src, alt, cap))
-
-    appf_scans = [
-        ("plots/hl20_appf_f04_velocities.png", "NASA TM-107580 F-4", "F-4: IAS, QBAR, VTOTALI, MACH"),
-        ("plots/hl20_appf_f05_flow_angles.png", "NASA TM-107580 F-5", "F-5: ALPDEG, BETADEG, GAMMAD, TKANG"),
-        ("plots/hl20_appf_f07_euler_angles.png", "NASA TM-107580 F-7", "F-7: ALT, PHID, THETAD, PSID"),
-        ("plots/hl20_appf_f09_angular_rates.png", "NASA TM-107580 F-9", "F-9: PDEG, QDEG, RDEG"),
-        ("plots/hl20_appf_f20_fcs_commands.png", "NASA TM-107580 F-20", "F-20: DECMD, DACMD, DRCMD, DSBCMD"),
-        ("plots/hl20_appf_f21_surface_pos.png", "NASA TM-107580 F-21", "F-21: DLE, DRE, DLRDEG, DLGPCT"),
-    ]
-    present_scans = [item for item in appf_scans if has_plot(item[0])]
-    if present_scans:
-        body.append(
-            '<details><summary><strong>Raw full-page Trim Case 0 reference scans (6 pages)</strong></summary>'
-            '<div class="fig-grid-3">'
-            + "".join(_figure(src, alt, cap) for src, alt, cap in present_scans)
-            + '</div></details>'
-        )
 
     body.append('<h3>4.3 Continuous Supersonic-to-Subsonic Reentry Glide</h3>')
     if has_plot("plots/hl20_pitch_pulses.png"):
